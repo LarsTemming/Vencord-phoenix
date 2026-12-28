@@ -1,0 +1,164 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import type { PluginDef } from "@utils/types";
+
+// The subset of Sunbird's plugin runtime that this port uses
+
+export interface Remover {
+    (): void;
+    update?(id?: string): void;
+}
+
+export type Cleanup = (() => void) | undefined;
+
+export interface UiContext {
+    channelId: string | null;
+    currentUserId: string | null;
+}
+
+export interface PhoenixMessage {
+    id: string;
+    channel_id: string;
+    guild_id?: string;
+    content: string;
+    flags?: number;
+    embeds?: unknown[];
+    author: { id: string; username: string; bot?: boolean; };
+}
+
+export interface MessageContext extends UiContext {
+    messageId: string;
+    message?: PhoenixMessage;
+}
+
+export interface GatewayHooks<P = any> {
+    /** Return false to drop the event, or a payload to replace it */
+    before?(payload: P): P | false | void;
+    after?(payload: P, ok: boolean): void;
+}
+
+export interface InterceptedRequest {
+    readonly method: string;
+    /** Relative to the API base, for example /channels/123/messages */
+    readonly path: string;
+    readonly body: string;
+}
+
+type RequestResult = false | { body: string; } | { response: { status: number; body?: string; }; } | void;
+
+interface RequestFilter {
+    method?: string;
+    pathPrefix?: string;
+    pathSuffix?: string;
+    pathIncludes?: string;
+}
+
+interface RuntimeResponse {
+    readonly status: number;
+    readonly ok: boolean;
+    text(): string;
+    json<T = any>(): T;
+}
+
+interface RequestInit {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string | object;
+}
+
+export interface ComposerButton {
+    (): void;
+    update(patch: { label?: string; tint?: number | null; }): void;
+}
+
+export interface RuntimeCommandOption {
+    name: string;
+    description?: string;
+    type?: string;
+    required?: boolean;
+    choices?: { name: string; value: string | number; }[];
+}
+
+export interface RuntimeCommandContext extends UiContext {
+    options?: Record<string, any>;
+    subcommand?: string[];
+}
+
+export interface PhoenixRuntime {
+    readonly platform: string;
+    readonly gateway: Record<string, object | undefined>;
+    hook(event: object, hooks: GatewayHooks): void;
+    enqueue(event: object, payload: object): void;
+    here?(): { channelId: string | null; guildId: string | null; userId: string | null; };
+    onUnload(cleanup: () => void): void;
+    sleep(ms: number): Promise<void>;
+    fetch(url: string, init?: RequestInit): Promise<RuntimeResponse>;
+    readonly log: Record<"debug" | "info" | "warn" | "error", (...args: unknown[]) => void>;
+    readonly storage: {
+        get<T>(key: string): T | undefined;
+        set(key: string, value: unknown): void;
+    };
+    readonly settings: {
+        define(schema: Record<string, object>): Record<string, any>;
+        requestRestart(): void;
+    };
+    readonly messages: {
+        addLocal(channelId: string, content: string, options?: { author?: string; embeds?: any[]; }): string;
+        onSend(interceptor: (text: string, ctx: UiContext) => string | false | void): Remover;
+    };
+    readonly discord: {
+        onRequest(filter: RequestFilter, handler: (req: InterceptedRequest) => RequestResult | Promise<RequestResult>): Remover;
+        request(path: string, init?: RequestInit): Promise<RuntimeResponse>;
+    };
+    readonly commands: {
+        register(options: {
+            name: string;
+            description?: string;
+            options?: RuntimeCommandOption[];
+            subcommands?: { name: string; description?: string; options?: RuntimeCommandOption[]; }[];
+            execute(args: string, ctx: RuntimeCommandContext): unknown;
+        }): Remover;
+        list(): { name: string; }[];
+    };
+    readonly ui: {
+        addComposerButton(options: { icon: string; label: string; tint?: number; onPress(ctx: UiContext): void; }): ComposerButton;
+        addMessageAccessory(options: {
+            render(ctx: MessageContext): { text: string; color?: number; tint?: number; } | undefined;
+        }): Remover;
+        addMessageAction(options: {
+            label: string;
+            danger?: boolean;
+            visible?(ctx: MessageContext): boolean;
+            onPress(ctx: MessageContext): void;
+        }): Remover;
+        showSheet(options: { title?: string; text: string; monospace?: boolean; highlight?: boolean; options?: string[]; }): Promise<number>;
+        copy(text: string): void;
+        toast(text: string): void;
+
+        // Missing on some Phoenix builds and platforms
+        addMenuAction?(options: { target: "user"; label: string; onPress(ctx: { id: string; }): void; }): Remover;
+        hideCount?(count: "friendRequests" | "messageRequests"): Remover;
+        disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
+        unlockAvatarViewer?(): Remover;
+        plainFolderIcons?(): Remover;
+    };
+}
+
+declare global {
+    const phoenix: PhoenixRuntime;
+}
+
+export interface PhoenixPlugin extends PluginDef {
+    /** Hooks for gateway events, keyed by the runtime's event names. Only run while the plugin is enabled */
+    gateway?: Record<string, GatewayHooks>;
+    /** Register runtime features here. Everything returned is removed when the plugin is disabled */
+    setup?(): Cleanup[];
+}
+
+export function definePhoenixPlugin<P extends PhoenixPlugin>(plugin: P) {
+    return plugin;
+}

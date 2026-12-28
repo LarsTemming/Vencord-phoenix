@@ -7,6 +7,10 @@ The cutest Discord client mod
 
 ![](https://github.com/user-attachments/assets/3fac98c0-c411-4d2a-97a3-13b7da8687a2)
 
+## Discord Phoenix
+
+This fork can also be built for Phoenix, Discord's native client. See [src/phoenix](src/phoenix/README.md) for how to install it and which plugins it has.
+
 ## Features
 
 -   Easy to install

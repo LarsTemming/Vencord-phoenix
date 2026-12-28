@@ -1,0 +1,224 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// Runs inside the test context, after the mock runtime and the bundle
+
+const scenarios = (() => {
+    const equal = (actual, expected) => {
+        const [a, b] = [actual, expected].map(v => JSON.stringify(v));
+        if (a !== b) throw new Error(`expected ${b}, got ${a}`);
+    };
+    const settle = async () => { for (let i = 0; i < 20; i++) await null; };
+    const withPlugin = (name, run) => async () => {
+        mock.toggle(name, true);
+        await settle();
+        try {
+            await run();
+        } finally {
+            mock.toggle(name, false);
+        }
+    };
+    const action = label => mock.actions.find(a => a.label === label);
+    const message = (id, content, extra) => ({ id, channel_id: "1", content, author: { id: "5", username: "someone" }, ...extra });
+    const event = (type, properties) => ({ type, properties });
+
+    return {
+        "only required plugins start by default"() {
+            equal(mock.logs.filter(([level]) => level !== "info"), []);
+            equal(mock.schema.NoTrack, undefined);
+            equal(mock.schema.ClearURLs.default, false);
+            equal(mock.requestHooks.length, 3);
+        },
+
+        async "NoTrack blocks analytics but keeps badge events"() {
+            equal(await mock.request("POST", "/metrics/v2", "{}"), { response: { status: 204 } });
+            equal(await mock.request("POST", "/science", JSON.stringify({ events: [event("app_opened")] })), { response: { status: 204 } });
+
+            const { body } = await mock.request("POST", "/science", JSON.stringify({ events: [event("app_opened"), event("launch_game")] }));
+            equal(JSON.parse(body).events, [event("launch_game")]);
+
+            mock.set("NoTrack", "disableAnalytics", false);
+            equal(await mock.request("POST", "/metrics/v2", "{}"), { body: "{}" });
+            mock.set("NoTrack", "disableAnalytics", true);
+        },
+
+        "ClearURLs cleans sent and edited messages": withPlugin("ClearURLs", async () => {
+            equal(mock.send("see https://example.com/a?utm_source=x&id=a%20b#top ok"), "see https://example.com/a?id=a%20b#top ok");
+            equal(mock.send("https://example.com/?utm_source=x"), "https://example.com/");
+            equal(mock.send("no links"), "no links");
+
+            const { body } = await mock.request("PATCH", "/channels/1/messages/2", '{"content":"https://example.com/?utm_source=x","nonce":1234567890123456789}');
+            equal(body, '{"content":"https://example.com/","nonce":1234567890123456789}');
+        }),
+
+        "Unindent trims code blocks": withPlugin("Unindent", () => {
+            equal(mock.send("```js\n    a\n      b\n```"), "```js\na\n  b\n```");
+        }),
+
+        "disabled plugins leave messages alone"() {
+            equal(mock.send("https://example.com/?utm_source=x"), "https://example.com/?utm_source=x");
+        },
+
+        "FriendInvites manages invites": withPlugin("FriendInvites", async () => {
+            mock.replies["POST /users/@me/invites"] = { code: "abc", expires_at: "2026-12-28T00:00:00Z", max_uses: 5 };
+            mock.run("create-friend-invite");
+            await settle();
+            if (!mock.local.at(-1).startsWith("discord.gg/abc")) throw new Error(`unexpected reply: ${mock.local.at(-1)}`);
+
+            mock.run("revoke-friend-invites");
+            await settle();
+            equal(mock.requests.at(-1), { method: "DELETE", path: "/users/@me/invites" });
+        }),
+
+        "SilentTyping blocks typing": withPlugin("SilentTyping", async () => {
+            equal(await mock.request("POST", "/channels/1/typing"), { response: { status: 204 } });
+
+            mock.set("SilentTyping", "showTypingIn", "1, 2");
+            equal(await mock.request("POST", "/channels/1/typing"), { body: "" });
+            equal(await mock.request("POST", "/channels/3/typing"), { response: { status: 204 } });
+
+            mock.run("silenttype", {});
+            equal(await mock.request("POST", "/channels/3/typing"), { body: "" });
+            mock.run("silenttype", { value: true });
+            equal(await mock.request("POST", "/channels/3/typing"), { response: { status: 204 } });
+        }),
+
+        "SilentMessageToggle silences one message": withPlugin("SilentMessageToggle", async () => {
+            const send = async channel => (await mock.request("POST", `/channels/${channel}/messages`, '{"content":"1234567890123456789","nonce":1234567890123456789}')).body;
+            const plain = '{"content":"1234567890123456789","nonce":1234567890123456789}';
+
+            equal(await send(1), plain);
+            mock.buttons[0].onPress({ channelId: "1" });
+            equal(await send(1), '{"content":"1234567890123456789","nonce":1234567890123456789,"flags":4096}');
+            equal(await send(1), plain);
+
+            mock.buttons[0].onPress({ channelId: "1" });
+            equal(await send(2), plain);
+            equal(await send(1), plain);
+        }),
+
+        "NoReplyMention only changes replies": withPlugin("NoReplyMention", async () => {
+            const send = async body => JSON.parse((await mock.request("POST", "/channels/1/messages", JSON.stringify(body))).body);
+
+            equal((await send({ content: "a", message_reference: { message_id: "2" } })).allowed_mentions.replied_user, false);
+            equal(await send({ content: "a" }), { content: "a" });
+            equal(await send({ message_reference: { type: 1 } }), { message_reference: { type: 1 } });
+        }),
+
+        "TextReplace applies its rules": withPlugin("TextReplace", () => {
+            mock.set("TextReplace", "rules", "brb => be right back\n/(\\d+)eur/gi => €$1\n/(/ => x\nnot a rule");
+            equal(mock.send("brb 5EUR"), "be right back €5");
+        }),
+
+        "SendTimestamps converts times": withPlugin("SendTimestamps", () => {
+            const hours = text => {
+                const [, seconds] = /^<t:(\d+):t>$/.exec(mock.send(text));
+                if (seconds * 1000 < Date.now() - 1000) throw new Error(`${text} is in the past`);
+                return new Date(seconds * 1000).getHours();
+            };
+            equal(["`17:59`", "`12:00 AM`", "`12:30PM`", "`1:15 pm`", "`24:00`"].map(hours), [17, 0, 12, 13, 0]);
+            equal(mock.send("`25:00` `10:75`"), "`25:00` `10:75`");
+        }),
+
+        "MessageLogger keeps deleted and edited messages": withPlugin("MessageLogger", () => {
+            const render = id => mock.accessories[0].render({ messageId: id });
+
+            mock.event("messageCreate", message("10", "first"));
+            mock.event("messageUpdate", message("10", "second"));
+            mock.event("messageUpdate", message("10", "second", { embeds: [{}] }));
+            equal(render("10").text, "first (edited)");
+            equal(mock.event("messageDelete", { id: "10", channel_id: "1" }), false);
+            equal(render("10").text, "first (edited)\n(deleted)");
+
+            const bot = message("11", "beep", { author: { id: "6", username: "bot", bot: true } });
+            mock.event("messageCreate", bot);
+            equal(mock.event("messageDelete", { id: "11", channel_id: "1" }), { id: "11", channel_id: "1" });
+
+            mock.accessories[0].render({ messageId: "12", message: message("12", "from history") });
+            equal(mock.event("messageDeleteBulk", { ids: ["11", "12"], channel_id: "1" }), { ids: ["11"], channel_id: "1" });
+            equal(mock.event("messageDeleteBulk", { ids: ["12"], channel_id: "1" }), false);
+
+            const remove = action("Remove Deleted Message");
+            equal(remove.visible({ messageId: "10" }), true);
+            remove.onPress({ messageId: "10", channelId: "1" });
+            equal(mock.enqueued.at(-1), ["messageDelete", { id: "10", channel_id: "1" }]);
+            equal(remove.visible({ messageId: "10" }), false);
+        }),
+
+        "MessageLogger lets deletes through when disabled"() {
+            equal(mock.event("messageDelete", { id: "12", channel_id: "1" }), { id: "12", channel_id: "1" });
+        },
+
+        "UnsuppressEmbeds flips only its own flag": withPlugin("UnsuppressEmbeds", async () => {
+            const ctx = { messageId: "2", channelId: "1", message: message("2", "", { flags: 4 | 16, embeds: [] }) };
+            equal([action("Unsuppress Embeds").visible(ctx), action("Suppress Embeds").visible(ctx)], [true, false]);
+            action("Unsuppress Embeds").onPress(ctx);
+            await settle();
+            equal(mock.requests.at(-1), { method: "PATCH", path: "/channels/1/messages/2", body: { flags: 16 } });
+        }),
+
+        "ViewRaw copies the content": withPlugin("ViewRaw", async () => {
+            action("View Raw").onPress({ messageId: "2", message: message("2", "**raw**") });
+            await settle();
+            equal(mock.copied.at(-1), "**raw**");
+        }),
+
+        "CustomCommands creates, runs, keeps and deletes tags": withPlugin("CustomCommands", async () => {
+            mock.run("tags", { "tag-name": "Greet", message: "Hi {{who}}, {{Text=welcome}}!" }, ["create"]);
+            await settle();
+            mock.run("greet", { who: "you" });
+            await settle();
+            equal(mock.requests.at(-1).body.content, "Hi you, welcome!");
+
+            mock.toggle("CustomCommands", false);
+            equal(mock.commands.has("greet"), false);
+            mock.toggle("CustomCommands", true);
+            equal(mock.commands.has("greet"), true);
+
+            mock.run("tags", { "tag-name": "greet" }, ["delete"]);
+            await settle();
+            equal(mock.commands.has("greet"), false);
+            mock.run("tags", {}, ["list"]);
+            await settle();
+            if (!mock.local.at(-1).startsWith("Woops!")) throw new Error(`unexpected reply: ${mock.local.at(-1)}`);
+        }),
+
+        "CopyUserURLs copies a link": withPlugin("CopyUserURLs", () => {
+            mock.menu[0].onPress({ id: "5" });
+            equal(mock.copied.at(-1), "<https://discord.com/users/5>");
+        }),
+
+        async "every plugin cleans up after itself"() {
+            const plugins = Object.keys(mock.schema).filter(key => !key.includes("_"));
+            for (const plugin of plugins) mock.toggle(plugin, true);
+            await settle();
+            equal([...mock.tweaks].sort(), ["avatars", "dmCall", "folders", "friendRequests", "guildAfk", "messageRequests"]);
+
+            mock.unload.forEach(cleanup => cleanup());
+            equal([mock.tweaks.size, mock.commands.size, mock.actions.length, mock.accessories.length, mock.buttons.length, mock.menu.length], [0, 0, 0, 0, 0, 0]);
+        },
+
+        "only the invalid rule logged an error"() {
+            equal(mock.logs.filter(([level]) => level === "error" || level === "warn"), [["error", "[TextReplace] Invalid rule: /(/ => x"]]);
+        }
+    };
+})();
+
+mock.replies["https://raw.githubusercontent.com/ClearURLs/Rules/master/data.min.json"] = {
+    providers: { globalRules: { urlPattern: ".*", rules: ["utm_source"] } }
+};
+
+globalThis.runScenarios = async () => {
+    const failures = [];
+    for (const [name, run] of Object.entries(scenarios)) {
+        try {
+            await run();
+        } catch (e) {
+            failures.push(`${name}: ${e.message}`);
+        }
+    }
+    return JSON.stringify({ total: Object.keys(scenarios).length, failures });
+};
