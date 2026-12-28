@@ -49,16 +49,8 @@ const options = {
     legalComments: "none",
     logLevel: "info",
     plugins: [phoenixCompatPlugin],
-    // The runtime reads the plugin's manifest from these lines, so they must stay at the top
     banner: {
-        js: [
-            "// @description Vencord for Discord Phoenix",
-            `// @version ${VERSION}`,
-            "// @author Vendicated and contributors",
-            "// @platform desktop",
-            "// @permissions gateway discord http messages",
-            `// Vencord ${gitHash}${IS_DEV ? " (dev)" : ""}, GPL-3.0-or-later`
-        ].join("\n")
+        js: `// Vencord ${VERSION} ${gitHash}${IS_DEV ? " (dev)" : ""} for Discord Phoenix, GPL-3.0-or-later`
     }
 };
 

@@ -1,44 +1,55 @@
 # Vencord for Discord Phoenix
 
-Phoenix is Discord's native client. It is a compiled Rust app without Electron, webpack or React, so the regular Vencord build can't be injected into it. This folder has a separate build that brings Vencord's plugin API and a selection of its plugins to Phoenix.
+Phoenix is Discord's native client. It is a compiled Rust app without Electron, webpack or React, so the regular Vencord build can't be injected into it. This folder has a separate build for it, and [native/phoenix](../../native/phoenix) has the loader that runs it inside Phoenix.
 
-It does not load itself into Discord. It is a plugin for [Sunbird](https://github.com/sunbird-tools/sunbird), a third-party mod loader for Phoenix that runs JavaScript plugins in QuickJS.
+Client mods are against Discord's Terms of Service. Phoenix checks itself for code that isn't Discord's, and Vencord does not hide from that. Antivirus programs can also flag the loader, because it loads code into another program.
 
-Client mods are against Discord's Terms of Service.
+## Build and run
 
-## Build and install
+This needs Windows, pnpm 12 (or `npx pnpm@12.29.0` in place of `pnpm`), and [Rust](https://rustup.rs) with the Visual Studio C++ build tools.
 
 ```sh
 pnpm install
 pnpm buildPhoenix
+pnpm buildPhoenixLoader
 ```
 
-This needs pnpm 12. With an older version, use `npx pnpm@12.29.0` in place of `pnpm`.
+Then run `dist/phoenix/vencord-phoenix.exe`. It starts Discord if needed and loads Vencord into it, and has to be run again each time Discord restarts. `--channel canary` or `--channel ptb` picks another version of Discord. None of Discord's files are changed, so starting Discord normally starts it without Vencord.
 
-1. Install Sunbird and start Discord through it.
-2. Open Settings → Sunbird → Plugins, press **+ File** and pick `dist/phoenix/vencord.js`.
-3. Turn on the plugins you want on the plugin's settings page. Like in regular Vencord, everything except NoTrack is off by default.
+## Settings
 
-Sunbird has its own versions of some of these plugins, such as `clear-urls` and `silent-typing`. Only turn on one of the two.
+There is no settings page yet. Edit `%LOCALAPPDATA%\VencordPhoenix\settings.json`, which has every plugin and option after the first start. Changes apply when you save the file. `vencord.log` in the same folder shows what Vencord is doing.
+
+Like in regular Vencord, everything except NoTrack is off by default.
 
 ## Plugins
 
+These work, because all they need is the requests Phoenix sends to Discord:
+
 | Plugin | Differences from regular Vencord |
 | --- | --- |
-| ClearURLs, FriendInvites | None, these run the same source file. Command names use dashes, like `/create-friend-invite` |
-| Unindent | Runs the same source file, but only changes messages you send, not ones you receive |
-| CopyUserURLs, DisableCallIdle, PlainFolderIcon | None |
-| CustomCommands | Tags are created with `/tags create` instead of a popup. Tags are not imported from regular Vencord |
-| MessageLogger | Edits and deletions are shown below the message. No history popup, delete styles or attachment logging |
-| NoPendingCount | Can't hide the Nitro offers count |
+| ClearURLs | None, this runs the same source file |
 | NoReplyMention | Always disables the ping. No user or role lists, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
 | SendTimestamps | Only the text shortcut, no date picker |
-| SilentMessageToggle, SilentTyping | None, apart from the missing chat bar context menu option |
+| SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
-| UnsuppressEmbeds | Does not check whether you have permission first |
-| ViewIcons | Only makes opened avatars copyable and saveable |
-| ViewRaw | Only for messages |
+| Unindent | Runs the same source file, but only changes messages you send, not ones you receive |
+
+These are ported, but stay off until the loader can reach more of Phoenix:
+
+- Slash commands: CustomCommands, FriendInvites
+- Messages Phoenix receives, and its interface: MessageLogger
+- Its interface: CopyUserURLs, DisableCallIdle, NoPendingCount, PlainFolderIcon, SilentMessageToggle, UnsuppressEmbeds, ViewIcons, ViewRaw
+
+## How the loader works
+
+- `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
+- The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
+- Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
+- Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.
+
+`pnpm test:phoenixLoader` tests all of this on a small program that sends requests like Phoenix does, without starting Discord. `cargo test` in `native/phoenix` checks whether the installed versions of Phoenix are supported.
 
 ## Adding a plugin
 
@@ -47,4 +58,4 @@ Sunbird has its own versions of some of these plugins, such as `clear-urls` and 
 - `plugins/` has the plugins that needed a rewrite. `definePhoenixPlugin` takes the regular plugin fields, plus `gateway` for gateway event hooks and `setup` for everything else the runtime offers.
 - `patches`, `flux`, `contextMenus` and all React components are ignored, because Phoenix has nothing to apply them to.
 
-`pnpm test:phoenix` runs the build against a mock of the runtime.
+`pnpm test:phoenix` runs the build against a mock of the loader.

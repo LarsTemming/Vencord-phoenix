@@ -6,7 +6,7 @@
 
 import type { PluginDef } from "@utils/types";
 
-// The subset of Sunbird's plugin runtime that this port uses
+// What plugins can use of Phoenix. The loader in native/phoenix provides it, see host.js there
 
 export interface Remover {
     (): void;
@@ -114,7 +114,8 @@ export interface PhoenixRuntime {
         onRequest(filter: RequestFilter, handler: (req: InterceptedRequest) => RequestResult | Promise<RequestResult>): Remover;
         request(path: string, init?: RequestInit): Promise<RuntimeResponse>;
     };
-    readonly commands: {
+    /** Missing until the loader can add commands to Phoenix */
+    readonly commands?: {
         register(options: {
             name: string;
             description?: string;
@@ -124,6 +125,7 @@ export interface PhoenixRuntime {
         }): Remover;
         list(): { name: string; }[];
     };
+    /** Missing until the loader can change Phoenix's interface */
     readonly ui: {
         addComposerButton(options: { icon: string; label: string; tint?: number; onPress(ctx: UiContext): void; }): ComposerButton;
         addMessageAccessory(options: {

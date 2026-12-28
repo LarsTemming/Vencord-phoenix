@@ -78,11 +78,11 @@ async function runCommand(command: VencordCommand, args: CommandArgument[], chan
 
 export function registerCommand(command: VencordCommand, plugin: string) {
     const name = toCommandName(command.name);
-    if (phoenix.commands.list().some(c => c.name === name)) throw new Error(`Command '${name}' already exists.`);
+    if (phoenix.commands!.list().some(c => c.name === name)) throw new Error(`Command '${name}' already exists.`);
 
     const subCommands = command.options?.filter(o => o.type === ApplicationCommandOptionType.SUB_COMMAND) ?? [];
 
-    registered.set(name, phoenix.commands.register({
+    registered.set(name, phoenix.commands!.register({
         name,
         description: `${command.description} (${plugin})`,
         ...(subCommands.length

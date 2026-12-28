@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// A stand-in for the parts of Sunbird's runtime that the Phoenix build uses. Runs inside the test context
+// A stand-in for what native/phoenix provides, plus the parts of Phoenix it can't reach yet. Runs inside the test context
 
 const mock = {
     values: {}, schema: {}, storage: {}, logs: [], hooks: {}, sendHooks: [], requestHooks: [], commands: new Map(),

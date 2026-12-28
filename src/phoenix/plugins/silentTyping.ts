@@ -73,7 +73,7 @@ export default definePhoenixPlugin({
 
     setup() {
         button = undefined;
-        if (settings.store.showIcon) {
+        if (phoenix.ui && settings.store.showIcon) {
             button = phoenix.ui.addComposerButton({
                 icon: ICON,
                 label: "Silent Typing",

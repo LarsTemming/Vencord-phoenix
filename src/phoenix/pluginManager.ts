@@ -35,7 +35,7 @@ export function startPlugin(plugin: PhoenixPlugin) {
 
     attempt(plugin, "start", () => plugin.start?.());
     attempt(plugin, "set up", () => { removers.push(...plugin.setup?.() ?? []); });
-    for (const command of plugin.commands ?? []) {
+    for (const command of phoenix.commands ? plugin.commands ?? [] : []) {
         attempt(plugin, `register /${command.name}`, () => registerCommand(command, plugin.name));
     }
 }

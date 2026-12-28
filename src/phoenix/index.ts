@@ -23,25 +23,25 @@ import textReplace from "./plugins/textReplace";
 import unsuppressEmbeds from "./plugins/unsuppressEmbeds";
 import viewRaw from "./plugins/viewRaw";
 
-initPlugins([
-    // Shared with the regular Vencord build
-    clearURLs,
-    friendInvites,
-    unindent,
+// These only need to see the requests that Phoenix sends
+const requestPlugins = [clearURLs, noReplyMention, noTrack, sendTimestamps, silentTyping, textReplace, unindent];
 
+const commandPlugins = [customCommands, friendInvites];
+
+const interfacePlugins = [
     copyUserURLs,
-    customCommands,
     disableCallIdle,
     messageLogger,
     noPendingCount,
-    noReplyMention,
-    noTrack,
     plainFolderIcon,
-    sendTimestamps,
     silentMessageToggle,
-    silentTyping,
-    textReplace,
     unsuppressEmbeds,
     viewIcons,
     viewRaw
+];
+
+initPlugins([
+    ...requestPlugins,
+    ...phoenix.commands ? commandPlugins : [],
+    ...phoenix.ui ? interfacePlugins : []
 ].sort((a, b) => a.name.localeCompare(b.name)));
