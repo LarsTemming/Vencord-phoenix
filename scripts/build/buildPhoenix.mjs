@@ -7,7 +7,9 @@
 // @ts-check
 
 import { build, context } from "esbuild";
+import { readFileSync, writeFileSync } from "fs";
 import { resolve } from "path";
+import { createContext, runInContext } from "vm";
 
 import { gitHash, IS_DEV, VERSION, watch } from "./common.mjs";
 
@@ -54,5 +56,39 @@ const options = {
     }
 };
 
+/** Lists the plugins and their settings for the settings window, by starting Vencord without Discord */
+function writePluginList() {
+    let schema = {};
+    const ignore = () => { };
+    const phoenix = {
+        // The parts that the loader has, see host.js
+        gateway: Object.fromEntries(["messageCreate", "messageUpdate", "messageDelete", "messageDeleteBulk"].map(name => [name, {}])),
+        hook: ignore,
+        onUnload: ignore,
+        log: { debug: ignore, info: ignore, warn: console.warn, error: console.error },
+        storage: { get: ignore, set: ignore },
+        settings: { define: definition => { schema = definition; return {}; } },
+        messages: { onSend: ignore },
+        discord: { onRequest: ignore }
+    };
+    runInContext(readFileSync("dist/phoenix/vencord.js", "utf-8"), createContext({ phoenix }));
+
+    // Plugins that are always on only have settings
+    const names = new Set(Object.keys(schema).map(key => key.split("_", 1)[0]));
+    const plugins = [...names].map(name => ({
+        name,
+        description: schema[name]?.description,
+        default: schema[name]?.default,
+        required: !schema[name],
+        settings: Object.entries(schema)
+            .filter(([key]) => key.startsWith(`${name}_`))
+            .map(([key, setting]) => ({ key, ...setting, title: setting.title.replace(`${name}: `, "") }))
+    }));
+    writeFileSync("dist/phoenix/plugins.json", JSON.stringify(plugins, null, 4));
+}
+
 if (watch) await (await context(options)).watch();
-else await build(options);
+else {
+    await build(options);
+    writePluginList();
+}

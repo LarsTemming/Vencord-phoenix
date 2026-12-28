@@ -8,7 +8,7 @@
 
 import { deepEqual } from "assert/strict";
 import { execFile, spawn } from "child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
@@ -26,7 +26,8 @@ const readLog = () => readFileSync(join(data, "vencord.log"), "utf-8");
 
 writeFileSync(settingsFile, JSON.stringify({ SilentTyping: true, NoReplyMention: true, Unindent: true, MessageLogger: true, Unknown: 1 }));
 
-const standIn = spawn(join(root, "native/phoenix/target/release/examples/stand_in.exe"), { env: { ...process.env, VENCORD_USER_DATA_DIR: data } });
+const standInFile = join(root, "native/phoenix/target/release/examples/stand_in.exe");
+const standIn = spawn(standInFile, { env: { ...process.env, VENCORD_USER_DATA_DIR: data } });
 const answers = createInterface(standIn.stdout)[Symbol.asyncIterator]();
 standIn.stderr.pipe(process.stderr);
 
@@ -67,6 +68,51 @@ function etf(value) {
 const Typing = ["POST", "/channels/1/typing"];
 const received = (method, path, body = "") => `${method} /api/v9${path} ${body}`.trim();
 let checks = 0;
+
+/** Puts the stand-in where Discord would be, and checks that Vencord loads by itself each time it starts */
+async function testBackground() {
+    const home = join(data, "local");
+    const env = { ...process.env, LOCALAPPDATA: home, VENCORD_USER_DATA_DIR: join(data, "background") };
+    const discord = join(home, "Discord/phoenix-1.0.0/Discord.exe");
+    const olderApp = join(home, "Discord/app-1.0.0/Discord.exe");
+    mkdirSync(env.VENCORD_USER_DATA_DIR);
+    writeFileSync(join(env.VENCORD_USER_DATA_DIR, "settings.json"), '{"SilentTyping":true}');
+    for (const file of [discord, olderApp]) {
+        mkdirSync(resolve(file, ".."), { recursive: true });
+        copyFileSync(standInFile, file);
+    }
+
+    const background = spawn(join(root, "dist/phoenix/vencord-phoenix-settings.exe"), ["--background"], { env });
+    const programs = [];
+    try {
+        for (const [file, expected] of [[discord, "blocked"], [discord, "blocked"], [olderApp, received(...Typing)]]) {
+            const program = spawn(file, { env });
+            programs.push(program);
+            const lines = createInterface(program.stdout)[Symbol.asyncIterator]();
+            let answer;
+            for (let i = 0; i < 20 && answer !== "blocked"; i++) {
+                await sleep(file === olderApp ? 200 : 500);
+                program.stdin.write(`${Typing.join(" ")}\n`);
+                answer = (await lines.next()).value;
+            }
+            check(answer, expected);
+        }
+
+        // It doesn't get loaded twice, which would run every plugin twice
+        const launcher = join(root, "dist/phoenix/vencord-phoenix.exe");
+        const { stdout } = await promisify(execFile)(launcher, ["--pid", String(programs[1].pid)], { env });
+        check(stdout.trim(), "Vencord is running");
+        const log = readFileSync(join(env.VENCORD_USER_DATA_DIR, "vencord.log"), "utf-8");
+        check(log.match(/Ready/g)?.length, 1);
+
+        // A second one leaves the work to the first
+        const second = spawn(join(root, "dist/phoenix/vencord-phoenix-settings.exe"), ["--background"], { env });
+        check(await new Promise(done => second.on("exit", done)), 0);
+        check(background.exitCode, null);
+    } finally {
+        for (const program of [background, ...programs]) program.kill();
+    }
+}
 /** @type {(actual: unknown, expected: unknown) => void} */
 const check = (actual, expected) => {
     deepEqual(actual, expected);
@@ -163,6 +209,7 @@ try {
     check(await request(...Typing), received(...Typing));
 
     check(readLog().match(/ (error|warn) .*/g), null);
+    await testBackground();
     console.log(`${checks} native checks passed`);
 } catch (e) {
     console.error(e);

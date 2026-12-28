@@ -17,8 +17,8 @@ const targets = ["--lib", "--bins", ...process.argv.includes("--examples") ? ["-
 execFileSync("cargo", ["build", "--release", "--locked", ...targets], { cwd: source, stdio: "inherit" });
 
 mkdirSync(output, { recursive: true });
-for (const file of ["vencord-phoenix.exe", "vencord_core.dll"]) {
-    // Windows can't replace a library that Discord is using, but it can rename it
+for (const file of ["vencord-phoenix.exe", "vencord-phoenix-settings.exe", "vencord_core.dll"]) {
+    // Windows can't replace files that are in use, but it can rename them
     if (existsSync(join(output, file))) renameSync(join(output, file), join(output, `${file}.${Date.now()}.old`));
     copyFileSync(join(source, "target/release", file), join(output, file));
 }

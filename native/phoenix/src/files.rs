@@ -5,24 +5,17 @@
  */
 
 use std::{
-    env, fs,
+    fs,
     io::Write,
-    path::{Path, PathBuf},
+    path::Path,
     sync::{LazyLock, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use windows_sys::Win32::{Foundation::HMODULE, System::LibraryLoader::GetModuleFileNameW};
 
-/// Holds the settings and the log.
-pub static DATA_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
-    let dir = env::var_os("VENCORD_USER_DATA_DIR").map_or_else(
-        || PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default()).join("VencordPhoenix"),
-        PathBuf::from,
-    );
-    let _ = fs::create_dir_all(&dir);
-    dir
-});
+use crate::shared::{DATA_DIR, save};
+pub use crate::shared::{modified, read, wide};
 
 static LOG: LazyLock<Mutex<Option<fs::File>>> =
     LazyLock::new(|| Mutex::new(fs::File::create(DATA_DIR.join("vencord.log")).ok()));
@@ -36,10 +29,6 @@ pub fn log(level: &str, text: &str) {
     }
 }
 
-pub fn read(name: &str) -> Option<String> {
-    fs::read_to_string(DATA_DIR.join(name)).ok()
-}
-
 /// `vencord.js` is next to this library.
 pub fn read_bundle(library: HMODULE) -> Result<String, String> {
     let mut buffer = [0u16; 1024];
@@ -48,19 +37,8 @@ pub fn read_bundle(library: HMODULE) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|error| format!("could not read {}: {error}", path.display()))
 }
 
-/// Replaces the file in one step, so that a crash can't leave half of it behind.
 pub fn write(name: &str, text: &str) {
-    let path = DATA_DIR.join(name);
-    let temporary = path.with_extension("tmp");
-    if let Err(error) = fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, &path)) {
+    if let Err(error) = save(name, text) {
         log("error", &format!("[Loader] Could not save {name}: {error}"));
     }
-}
-
-pub fn modified(name: &str) -> Option<SystemTime> {
-    fs::metadata(DATA_DIR.join(name)).and_then(|data| data.modified()).ok()
-}
-
-pub fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
 }

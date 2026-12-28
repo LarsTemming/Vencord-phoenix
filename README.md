@@ -22,7 +22,7 @@ Phoenix is Discord's native client. There is no ready-made download for it yet, 
 
 - [Git](https://git-scm.com/downloads/win)
 - [Node.js](https://nodejs.org) 22 or newer
-- [Rust](https://rustup.rs) 1.88 or newer. Its installer also offers the Visual Studio C++ build tools, which you need too
+- [Rust](https://rustup.rs) 1.95 or newer. Its installer also offers the Visual Studio C++ build tools, which you need too
 
 ### 2. Download and build
 
@@ -36,34 +36,30 @@ npx pnpm@12.29.0 buildPhoenix
 npx pnpm@12.29.0 buildPhoenixLoader
 ```
 
-### 3. Start Discord with Vencord
+### 3. Open the settings
 
 ```powershell
-.\dist\phoenix\vencord-phoenix.exe
+.\dist\phoenix\vencord-phoenix-settings.exe
 ```
 
-This starts Discord if it isn't running, and says `Vencord is running` when it is done. Do this each time you restart Discord. Add `--channel canary` or `--channel ptb` for another version of Discord.
+Turn on **Load Vencord when Discord starts**. From then on, Vencord starts with Windows, waits in the background, and loads each time you open Discord. If Discord is already open, it loads right away.
 
-### 4. Turn on plugins
+Then turn on the plugins you want. Almost everything is off at first, and changes apply right away. See [which plugins work](src/phoenix/README.md#plugins).
 
-Almost everything is off at first, and there is no settings page yet. Press <kbd>Win</kbd>+<kbd>R</kbd> and open this file:
+To open the settings again later, click the Vencord icon next to the clock. Windows may hide it behind the arrow there.
 
-```
-%LOCALAPPDATA%\VencordPhoenix\settings.json
-```
-
-Change `false` to `true` for the plugins you want, and save the file. It applies right away. See [which plugins work](src/phoenix/README.md#plugins).
+If you'd rather not have Vencord in the background, leave that switch off and start Discord with `.\dist\phoenix\vencord-phoenix.exe` instead.
 
 ### Updating and removing
 
-To update, close Discord, run `git pull` in the `Vencord-phoenix` folder, and repeat the last three commands of step 2.
+To update, run `git pull` in the `Vencord-phoenix` folder, repeat the last three commands of step 2, and restart Discord.
 
-To remove it, close Discord and delete the `Vencord-phoenix` folder and `%LOCALAPPDATA%\VencordPhoenix`. Discord's own files are never changed, so if you start Discord the normal way, it runs without Vencord.
+To remove it, turn off **Load Vencord when Discord starts**, close Discord, and delete the `Vencord-phoenix` folder and `%LOCALAPPDATA%\VencordPhoenix`. Discord's own files are never changed.
 
 ### If it doesn't work
 
 - **Your antivirus blocks it:** it can flag the loader, because it loads code into another program.
-- **It stopped working after a Discord update:** the loader may need changes for the new version. `vencord.log`, next to `settings.json`, says what went wrong.
+- **It stopped working after a Discord update:** the loader may need changes for the new version. `%LOCALAPPDATA%\VencordPhoenix\vencord.log` says what went wrong.
 - **You use the older Discord app:** this loader is only for Phoenix. Use the [original Vencord](https://vencord.dev/download) instead.
 
 Client mods are against Discord's Terms of Service, and Discord can detect this one. More details are in [src/phoenix](src/phoenix/README.md).

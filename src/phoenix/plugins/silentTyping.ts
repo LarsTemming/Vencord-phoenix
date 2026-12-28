@@ -21,7 +21,8 @@ const settings = definePluginSettings({
         type: OptionType.BOOLEAN,
         description: "Show an icon for toggling the plugin",
         default: false,
-        restartNeeded: true
+        restartNeeded: true,
+        hidden: !phoenix.ui
     },
     isEnabled: {
         type: OptionType.BOOLEAN,

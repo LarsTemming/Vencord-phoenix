@@ -14,6 +14,7 @@ mod files;
 mod locate;
 mod memory;
 mod requests;
+mod shared;
 
 use std::{sync::Once, thread};
 

@@ -2,6 +2,7 @@
 name = "vencord-phoenix"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 license = "GPL-3.0-or-later"
 description = "Loads Vencord into Discord Phoenix"
 publish = false
@@ -14,7 +15,12 @@ crate-type = ["cdylib"]
 name = "vencord-phoenix"
 path = "src/bin/launcher.rs"
 
+[[bin]]
+name = "vencord-phoenix-settings"
+path = "src/bin/settings/main.rs"
+
 [dependencies]
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow"] }
 memchr = "2"
 memmap2 = "0.9"
 minhook = "0.9"
@@ -26,11 +32,15 @@ ureq = "3"
 version = "0.61"
 features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Registry",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]
 

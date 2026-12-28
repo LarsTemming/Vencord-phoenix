@@ -16,11 +16,16 @@ pnpm buildPhoenix
 pnpm buildPhoenixLoader
 ```
 
-Then run `dist/phoenix/vencord-phoenix.exe`. It starts Discord if needed and loads Vencord into it, and has to be run again each time Discord restarts. `--channel canary` or `--channel ptb` picks another version of Discord. None of Discord's files are changed, so starting Discord normally starts it without Vencord.
+This makes two programs in `dist/phoenix`:
+
+- `vencord-phoenix-settings.exe` opens the settings window. Its switch "Load Vencord when Discord starts" adds it to Windows' startup apps as `vencord-phoenix-settings.exe --background`, which has an icon next to the clock and loads Vencord into every version of Phoenix that starts.
+- `vencord-phoenix.exe` starts Discord if needed and loads Vencord into it once. `--channel canary` or `--channel ptb` picks another version of Discord.
+
+None of Discord's files are changed.
 
 ## Settings
 
-There is no settings page yet. Edit `%LOCALAPPDATA%\VencordPhoenix\settings.json`, which has every plugin and option after the first start. Changes apply when you save the file. `vencord.log` in the same folder shows what Vencord is doing.
+The settings window edits `%LOCALAPPDATA%\VencordPhoenix\settings.json`. You can also edit that file yourself. Changes apply when it is saved. `vencord.log` in the same folder shows what Vencord is doing.
 
 Like in regular Vencord, everything except NoTrack is off by default.
 
@@ -53,10 +58,11 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 
 ## How the loader works
 
-- `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
+- The background program or `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, only MessageLogger stops working.
+- The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.
 
 `pnpm test:phoenixLoader` tests all of this on a small program that sends requests like Phoenix does, without starting Discord. `cargo test` in `native/phoenix` checks whether the installed versions of Phoenix are supported.
