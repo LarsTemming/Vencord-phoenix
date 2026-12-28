@@ -7,7 +7,7 @@
 // @ts-check
 
 import { execFileSync } from "child_process";
-import { copyFileSync, mkdirSync } from "fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
 import { join, resolve } from "path";
 
 const source = resolve(import.meta.dirname, "../../native/phoenix");
@@ -18,6 +18,15 @@ execFileSync("cargo", ["build", "--release", "--locked", ...targets], { cwd: sou
 
 mkdirSync(output, { recursive: true });
 for (const file of ["vencord-phoenix.exe", "vencord_core.dll"]) {
-    // Fails while Discord runs with Vencord, because Windows locks the library
+    // Windows can't replace a library that Discord is using, but it can rename it
+    if (existsSync(join(output, file))) renameSync(join(output, file), join(output, `${file}.${Date.now()}.old`));
     copyFileSync(join(source, "target/release", file), join(output, file));
+}
+
+for (const file of readdirSync(output).filter(name => name.endsWith(".old"))) {
+    try {
+        rmSync(join(output, file));
+    } catch {
+        // Still in use, so a later build removes it
+    }
 }

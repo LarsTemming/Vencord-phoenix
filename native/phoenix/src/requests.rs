@@ -13,7 +13,7 @@ use std::{
     mem::offset_of,
     panic::catch_unwind,
     sync::{
-        Arc,
+        Arc, Once,
         atomic::{AtomicBool, AtomicPtr, Ordering},
     },
 };
@@ -151,6 +151,9 @@ unsafe fn inspect(request: *mut Request) -> Option<()> {
 
     let url = String::from_utf8(read(request.url, request.url_length)?).ok()?;
     let path = api_path(&url)?;
+
+    static SEEN: Once = Once::new();
+    SEEN.call_once(|| files::log("info", "[Loader] Requests to Discord reach Vencord"));
 
     // Streamed bodies, like file uploads, have no vtable here
     let has_body = request.has_body == 1 && !request.body.vtable.is_null() && request.body.length <= 8 << 20;

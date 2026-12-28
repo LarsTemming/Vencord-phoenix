@@ -52,6 +52,7 @@ try {
 
     // Blocked, changed and unchanged requests
     check(await request(...Typing), "blocked");
+    check(readLog().includes("Requests to Discord reach Vencord"), true);
     check(await request("POST", "/science", '{"events":[{"type":"app_opened"}]}'), "blocked");
     check(await request("GET", "/users/@me?a=1"), received("GET", "/users/@me?a=1"));
 
