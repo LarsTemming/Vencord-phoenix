@@ -5,11 +5,14 @@
  */
 
 //! The part of Vencord that runs inside Discord Phoenix. It runs `vencord.js` in QuickJS and lets it see, change and
-//! block the requests Phoenix sends to Discord's API.
+//! block the requests Phoenix sends to Discord's API, and see and change the events Discord sends back.
 
+mod codec;
 mod engine;
+mod events;
 mod files;
 mod locate;
+mod memory;
 mod requests;
 
 use std::{sync::Once, thread};
@@ -41,11 +44,28 @@ pub extern "system" fn vencord_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
+fn load(library: HMODULE) -> Result<(), String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let (requests, events) = thread::scope(|scope| {
+        let events = scope.spawn(|| events::find(&program));
+        (requests::find(&program), events.join().unwrap_or_else(|_| Err("the search failed".into())))
+    });
+
+    engine::start(files::read_bundle(library)?, events.is_ok())?;
+    let hooks = requests::install(&requests?)?;
+    // Only a few plugins need events, so the others still work without them
+    let events = events.and_then(events::install);
+    if let Err(error) = &events {
+        files::log("warn", &format!("[Loader] Plugins can't see events: {error}"));
+    }
+    let with_events = if events.is_ok() { " and events" } else { "" };
+    files::log("info", &format!("[Loader] Ready, {hooks} request function(s){with_events} hooked"));
+    Ok(())
+}
+
 fn start(library: HMODULE) {
-    let result = files::read_bundle(library).and_then(engine::start).and_then(|()| requests::install());
-    match result {
-        Ok(hooks) => files::log("info", &format!("[Loader] Ready, {hooks} request function(s) hooked")),
-        Err(error) => files::log("error", &format!("[Loader] Vencord could not start: {error}")),
+    if let Err(error) = load(library) {
+        files::log("error", &format!("[Loader] Vencord could not start: {error}"));
     }
 
     // Tells the launcher that this library no longer needs its hook

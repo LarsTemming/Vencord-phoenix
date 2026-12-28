@@ -64,6 +64,8 @@ interface LoggedMessage {
     isEphemeral: boolean;
     edits: string[];
     deleted: boolean;
+    /** The last version Discord sent, to show the message again after it is deleted */
+    payload: PhoenixMessage;
 }
 
 interface DeleteEvent {
@@ -84,7 +86,8 @@ function remember(message: PhoenixMessage) {
         isBot: !!message.author.bot,
         isEphemeral: ((message.flags ?? 0) & EPHEMERAL) !== 0,
         edits: [],
-        deleted: false
+        deleted: false,
+        payload: message
     };
     messages.set(message.id, logged);
     if (messages.size > MAX_MESSAGES) messages.delete(messages.keys().next().value!);
@@ -113,6 +116,22 @@ function keepDeleted(id: string, { channel_id, guild_id }: DeleteEvent) {
     return true;
 }
 
+/**
+ * Without access to the interface, the log is added to the message itself, as small text.
+ * Phoenix then gets an edit instead of the original event
+ */
+function withLog({ payload, content, edits, deleted, authorId }: LoggedMessage): PhoenixMessage {
+    const small = (text: string) => text.split("\n").map(line => `-# ${line}`);
+    // Your own messages would have the log in the text box when you edit them
+    const shownEdits = authorId === getCurrentUserId() ? [] : edits;
+
+    const lines = shownEdits.flatMap(edit => small(`${edit} (edited)`));
+    if (content) lines.push(content);
+    if (deleted) lines.push(...small("(deleted)"));
+
+    return { ...payload, nonce: undefined, content: lines.join("\n") };
+}
+
 export default definePhoenixPlugin({
     name: "MessageLogger",
     description: "Temporarily logs deleted and edited messages.",
@@ -126,21 +145,33 @@ export default definePhoenixPlugin({
         messageUpdate: {
             before(message: PhoenixMessage) {
                 const logged = messages.get(message.id);
-                if (!logged || typeof message.content !== "string" || logged.content === message.content) return;
+                if (!logged) return;
 
-                if (settings.store.logEdits && !shouldIgnore(logged, message.channel_id, message.guild_id))
-                    logged.edits.push(logged.content);
-                logged.content = message.content;
+                logged.payload = { ...logged.payload, ...message };
+                if (typeof message.content !== "string") return;
+
+                if (logged.content !== message.content) {
+                    if (settings.store.logEdits && !shouldIgnore(logged, message.channel_id, message.guild_id))
+                        logged.edits.push(logged.content);
+                    logged.content = message.content;
+                }
+                if (!phoenix.ui && logged.edits.length) return withLog(logged);
             },
             after: (message: PhoenixMessage) => { accessory?.update?.(message.id); }
         },
         messageDelete: {
             before(event: DeleteEvent & { id: string; }) {
-                if (keepDeleted(event.id, event)) return false;
+                if (!keepDeleted(event.id, event)) return;
+                if (phoenix.ui) return false;
+
+                return phoenix.replaceEvent!(phoenix.gateway.messageUpdate!, withLog(messages.get(event.id)!));
             }
         },
         messageDeleteBulk: {
             before(event: DeleteEvent & { ids: string[]; }) {
+                // One event can only become one edit
+                if (!phoenix.ui) return;
+
                 const ids = event.ids.filter(id => !keepDeleted(id, event));
                 return ids.length ? { ...event, ids } : false;
             }
@@ -148,6 +179,8 @@ export default definePhoenixPlugin({
     },
 
     setup() {
+        if (!phoenix.ui) return [];
+
         accessory = phoenix.ui.addMessageAccessory({
             render({ messageId, message }) {
                 // Messages from the channel history never arrive as gateway events, so remember them once they are shown

@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `gateway` is empty and `ui` and
-// `commands` are missing, because the loader has no hooks for those parts of Phoenix yet
+// The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `ui` and `commands` are
+// missing, because the loader has no hooks for those parts of Phoenix yet
 
 (() => {
     const native = globalThis.__native;
@@ -19,7 +19,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    for (const key of ["__native", "__settings", "__storage"]) delete globalThis[key];
+    const hasEvents = globalThis.__hasEvents;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -46,6 +47,17 @@
     const sendHooks = [];
     const requestHooks = [];
 
+    const gateway = !hasEvents ? {} : Object.fromEntries(Object.entries({
+        messageCreate: "MESSAGE_CREATE",
+        messageUpdate: "MESSAGE_UPDATE",
+        messageDelete: "MESSAGE_DELETE",
+        messageDeleteBulk: "MESSAGE_DELETE_BULK"
+    }).map(([name, type]) => [name, { type, hooks: [] }]));
+
+    /** Discord sends a message back with the nonce it was sent with, which shows who the current user is */
+    const sentNonces = new Set();
+    let currentUserId = null;
+
     const matches = (filter, method, path) => {
         const route = path.split("?", 1)[0];
         return (!filter.method || filter.method === method)
@@ -65,12 +77,14 @@
 
     function applySendHooks(method, path, body) {
         const match = method === "POST" && /^\/channels\/(\d+)\/messages$/.exec(path.split("?", 1)[0]);
-        const original = match && body && JSON.parse(body).content;
+        const message = match && body && JSON.parse(body);
+        if (message?.nonce && gateway.messageCreate?.hooks.length) sentNonces.add(body.match(/"nonce":"?(-?\d+)/)?.[1]);
+        const original = message?.content;
         if (typeof original !== "string" || !original) return body;
 
         let text = original;
         for (const hook of [...sendHooks]) {
-            const result = hook(text, { channelId: match[1], currentUserId: null });
+            const result = hook(text, { channelId: match[1], currentUserId });
             if (result === false) return false;
             if (typeof result === "string") text = result;
         }
@@ -94,6 +108,26 @@
         return body === original ? ["send"] : ["replace", body];
     }
 
+    /** Returns the type and payload to use in place of an event, or nothing to leave it alone */
+    function applyEventHooks(event, payload) {
+        let { type } = event;
+        let isChanged = false;
+        for (const { before } of [...event.hooks]) {
+            const result = before?.(payload);
+            if (result === false) throw new Error("the loader can't drop events");
+            if (!result) continue;
+
+            isChanged = true;
+            if (result[replacedEvent]) {
+                ({ event: { type }, payload } = result[replacedEvent]);
+                break;
+            }
+            payload = result;
+        }
+        if (isChanged) return JSON.stringify({ t: type, d: payload });
+    }
+    const replacedEvent = Symbol("replacedEvent");
+
     let schema = {};
     const values = {};
     const hasValue = spec => "default" in spec || spec.type === "switch";
@@ -101,8 +135,13 @@
 
     globalThis.phoenix = {
         platform: "windows",
-        gateway: {},
-        hook() { },
+        gateway,
+        hook(event, hooks) {
+            event.hooks.push(hooks);
+            native.subscribe(event.type);
+        },
+        replaceEvent: (event, payload) => ({ [replacedEvent]: { event, payload } }),
+        here: () => ({ channelId: null, guildId: null, userId: currentUserId }),
         onUnload() { },
         sleep: ms => wait(id => native.sleep(id, ms)).then(() => { }),
         async fetch(url, { method, headers, body } = {}) {
@@ -162,6 +201,27 @@
                     return ["send"];
                 })
                 .then(([action, newBody]) => native.reply(id, action, newBody));
+        },
+        event(id, type, payload) {
+            const event = Object.values(gateway).find(event => event.type === type);
+            const message = JSON.parse(payload);
+            if (type === "MESSAGE_CREATE" && message.nonce && sentNonces.delete(String(message.nonce))) currentUserId = message.author.id;
+
+            let result;
+            try {
+                result = applyEventHooks(event, message);
+            } catch (e) {
+                log("error")(`[Loader] A plugin failed to handle ${type}`, e);
+            }
+            native.reply(id, result ? "replace" : "send", result);
+
+            for (const { after } of [...event.hooks]) {
+                try {
+                    after?.(message, true);
+                } catch (e) {
+                    log("error")(`[Loader] A plugin failed to handle ${type}`, e);
+                }
+            }
         },
         settle(id, result) {
             waiting.get(id)?.(JSON.parse(result));

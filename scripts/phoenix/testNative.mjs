@@ -24,7 +24,7 @@ const settingsFile = join(data, "settings.json");
 const readSettings = () => JSON.parse(readFileSync(settingsFile, "utf-8"));
 const readLog = () => readFileSync(join(data, "vencord.log"), "utf-8");
 
-writeFileSync(settingsFile, JSON.stringify({ SilentTyping: true, NoReplyMention: true, Unindent: true, Unknown: 1 }));
+writeFileSync(settingsFile, JSON.stringify({ SilentTyping: true, NoReplyMention: true, Unindent: true, MessageLogger: true, Unknown: 1 }));
 
 const standIn = spawn(join(root, "native/phoenix/target/release/examples/stand_in.exe"), { env: { ...process.env, VENCORD_USER_DATA_DIR: data } });
 const answers = createInterface(standIn.stdout)[Symbol.asyncIterator]();
@@ -33,6 +33,35 @@ standIn.stderr.pipe(process.stderr);
 async function request(method, path, body = "") {
     standIn.stdin.write(`${method} ${path} ${body}\n`);
     return (await answers.next()).value ?? "the stand-in stopped";
+}
+
+/** Unpacks an event in the stand-in and returns what Phoenix would see */
+async function receive(bytes) {
+    return Buffer.from(await request("EVENT", bytes.toString("hex")), "hex");
+}
+
+/** Encodes like Discord's other format, with integers for BigInts and atoms for symbols */
+function etf(value) {
+    const sized = (tag, size, ...parts) => {
+        const head = Buffer.alloc(5);
+        head.writeUInt8(tag);
+        head.writeUInt32BE(size, 1);
+        return Buffer.concat([head, ...parts]);
+    };
+    if (value === null) return etf(Symbol.for("nil"));
+    if (typeof value === "symbol") {
+        const name = Buffer.from(value.description ?? "");
+        return Buffer.concat([Buffer.from([115, name.length]), name]);
+    }
+    if (typeof value === "number") return Buffer.from([97, value]);
+    if (typeof value === "string") return sized(109, Buffer.byteLength(value), Buffer.from(value));
+    if (typeof value === "bigint") {
+        const digits = Buffer.alloc(8);
+        digits.writeBigUInt64LE(value);
+        return Buffer.concat([Buffer.from([110, 8, 0]), digits]);
+    }
+    if (Array.isArray(value)) return value.length ? sized(108, value.length, ...value.map(etf), Buffer.from([106])) : Buffer.from([106]);
+    return sized(116, Object.keys(value).length, ...Object.keys(value).sort().flatMap(key => [etf(key), etf(value[key])]));
 }
 
 const Typing = ["POST", "/channels/1/typing"];
@@ -70,6 +99,56 @@ try {
     // Requests to other servers, and ones with passwords, stay out of reach of plugins
     check(await request("POST", "example.com/api/v9/channels/1/typing"), "POST /api/v9/channels/1/typing");
     check(await request("POST", "/science", '{"password":"x"}'), received("POST", "/science", '{"password":"x"}'));
+
+    // Events, in both formats that Discord can send them in
+    let sequence = 0;
+    const formats = {
+        JSON: { id: number => String(number), type: name => name, encode: event => Buffer.from(JSON.stringify(event)), decode: bytes => JSON.parse(bytes.toString()) },
+        ETF: { id: number => number, type: Symbol.for, encode: event => Buffer.concat([Buffer.from([131]), etf(event)]), decode: bytes => bytes }
+    };
+    for (const [name, { id, type, encode, decode }] of Object.entries(formats)) {
+        const [channel_id, first, second] = ["111111111111111111", `22222222222222222${name.length}`, `33333333333333333${name.length}`].map(text => id(BigInt(text)));
+        const event = (t, d) => ({ op: 0, s: ++sequence, t: type(t), d });
+        const message = (messageId, content, extra = {}) =>
+            ({ id: messageId, channel_id, content, author: { id: id(444444444444444444n), username: "é" }, embeds: [], tts: null, ...extra });
+        const checkEvent = async (sent, expected = sent) =>
+            check(decode(await receive(encode(sent))), decode(encode({ ...sent, ...expected })));
+
+        await checkEvent(event("MESSAGE_CREATE", message(first, "hello")));
+        await checkEvent(
+            event("MESSAGE_UPDATE", message(first, "bye")),
+            { d: message(first, "-# hello (edited)\nbye") }
+        );
+        await checkEvent(
+            event("MESSAGE_DELETE", { id: first, channel_id }),
+            { t: type("MESSAGE_UPDATE"), d: message(first, "-# hello (edited)\nbye\n-# (deleted)") }
+        );
+
+        // Much larger than the event it replaces
+        await checkEvent(event("MESSAGE_CREATE", message(second, "x".repeat(100_000))));
+        await checkEvent(
+            event("MESSAGE_DELETE", { id: second, channel_id }),
+            { t: type("MESSAGE_UPDATE"), d: message(second, `${"x".repeat(100_000)}\n-# (deleted)`) }
+        );
+
+        // Unknown messages, bots, bulk deletes and other events stay as they are
+        await checkEvent(event("MESSAGE_DELETE", { id: channel_id, channel_id }));
+        await checkEvent(event("MESSAGE_CREATE", message(channel_id, "beep", { author: { id: channel_id, username: "bot", bot: name === "JSON" || Symbol.for("true") } })));
+        await checkEvent(event("MESSAGE_DELETE", { id: channel_id, channel_id }));
+        await checkEvent(event("MESSAGE_DELETE_BULK", { ids: [first, second], channel_id }));
+        await checkEvent(event("READY", { content: "MESSAGE_DELETE" }));
+    }
+    for (const broken of ['{"t":"MESSAGE_DELETE","d":{', '{"t":"MESSAGE_DELETE"}', '{"t":"MESSAGE_DELETE","d":null}']) {
+        check((await receive(Buffer.from(broken))).toString(), broken);
+    }
+
+    // The log would end up in the text box when you edit your own message, so those only get a mark when deleted
+    const own = { id: "5", channel_id: "1", content: "mine", nonce: "1234567890123456789", author: { id: "9", username: "me" } };
+    const ownEvent = (t, d) => Buffer.from(JSON.stringify({ t, s: 1, op: 0, d }));
+    await request("POST", "/channels/1/messages", '{"content":"mine","nonce":"1234567890123456789"}');
+    await receive(ownEvent("MESSAGE_CREATE", own));
+    check(JSON.parse((await receive(ownEvent("MESSAGE_UPDATE", { ...own, content: "new" }))).toString()).d.content, "new");
+    check(JSON.parse((await receive(ownEvent("MESSAGE_DELETE", { id: "5", channel_id: "1" }))).toString()).d.content, "new\n-# (deleted)");
 
     // Many requests at once, with bodies that Phoenix has to free again
     for (let i = 0; i < 300; i++) {

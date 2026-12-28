@@ -26,12 +26,14 @@ import viewRaw from "./plugins/viewRaw";
 // These only need to see the requests that Phoenix sends
 const requestPlugins = [clearURLs, noReplyMention, noTrack, sendTimestamps, silentTyping, textReplace, unindent];
 
+// Also shows deleted messages without access to the interface, by changing the events Phoenix gets
+const eventPlugins = [messageLogger];
+
 const commandPlugins = [customCommands, friendInvites];
 
 const interfacePlugins = [
     copyUserURLs,
     disableCallIdle,
-    messageLogger,
     noPendingCount,
     plainFolderIcon,
     silentMessageToggle,
@@ -42,6 +44,7 @@ const interfacePlugins = [
 
 initPlugins([
     ...requestPlugins,
+    ...phoenix.gateway.messageDelete ? eventPlugins : [],
     ...phoenix.commands ? commandPlugins : [],
     ...phoenix.ui ? interfacePlugins : []
 ].sort((a, b) => a.name.localeCompare(b.name)));

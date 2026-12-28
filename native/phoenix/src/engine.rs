@@ -20,13 +20,15 @@ use std::{
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::{Value, json};
 
-use crate::files;
+use crate::{events::SUBSCRIBED, files};
 
 const SETTINGS: &str = "settings.json";
 const STORAGE: &str = "storage.json";
 
 /// Phoenix waits for this long at most before it sends a request unchanged.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+/// The same for events. All events after it have to wait too.
+const EVENT_TIMEOUT: Duration = Duration::from_millis(500);
 /// A plugin that is stuck in a loop is stopped after this time.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -41,6 +43,12 @@ enum Event {
         method: String,
         path: String,
         body: String,
+        reply: Sender<Verdict>,
+    },
+    /// An event that Discord sent
+    Gateway {
+        name: String,
+        payload: String,
         reply: Sender<Verdict>,
     },
     /// The result of a `fetch`, as JSON
@@ -94,11 +102,35 @@ fn fetch(url: &str, init: &str) -> Result<Value, String> {
     Ok(json!({ "status": response.status().as_u16(), "text": String::from_utf8_lossy(&bytes) }))
 }
 
+/// Plugins can change events, but not hold them back.
+pub fn handle_event(name: &str, payload: &str) -> Verdict {
+    let Some(events) = EVENTS.get() else { return Verdict::Send };
+    let (reply, verdict) = channel();
+    if events.send(Event::Gateway { name: name.into(), payload: payload.into(), reply }).is_err() {
+        return Verdict::Send;
+    }
+
+    verdict.recv_timeout(EVENT_TIMEOUT).unwrap_or_else(|error| {
+        if error == RecvTimeoutError::Timeout {
+            files::log("warn", &format!("[Loader] Plugins took too long to handle {name}"));
+        }
+        Verdict::Send
+    })
+}
+
 fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let native = Object::new(ctx.clone())?;
     native.set("log", Function::new(ctx.clone(), |level: String, text: String| files::log(&level, &text))?)?;
     native.set("saveSettings", Function::new(ctx.clone(), |text: String| files::write(SETTINGS, &text))?)?;
     native.set("saveStorage", Function::new(ctx.clone(), |text: String| files::write(STORAGE, &text))?)?;
+    native.set(
+        "subscribe",
+        Function::new(ctx.clone(), |name: String| {
+            if let Ok(mut names) = SUBSCRIBED.write() {
+                names.insert(name);
+            }
+        })?,
+    )?;
     native.set(
         "sleep",
         Function::new(ctx.clone(), |id: u32, ms: f64| {
@@ -184,6 +216,11 @@ impl Engine {
                     REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
                     self.call("request", (next_id, method, path, body));
                 }
+                Ok(Event::Gateway { name, payload, reply }) => {
+                    next_id += 1;
+                    REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
+                    self.call("event", (next_id, name, payload));
+                }
                 Ok(Event::Settle { id, result }) => self.call("settle", (id, result)),
                 Err(RecvTimeoutError::Timeout) => {
                     let modified = files::modified(SETTINGS);
@@ -208,7 +245,7 @@ impl Engine {
     }
 }
 
-pub fn start(bundle: String) -> Result<(), String> {
+pub fn start(bundle: String, has_events: bool) -> Result<(), String> {
     let (events, receiver) = channel();
     let (started, result) = channel();
 
@@ -228,6 +265,7 @@ pub fn start(bundle: String) -> Result<(), String> {
                 ctx.globals().set("__native", native_functions(ctx)?)?;
                 ctx.globals().set("__settings", files::read(SETTINGS).unwrap_or_default())?;
                 ctx.globals().set("__storage", files::read(STORAGE).unwrap_or_default())?;
+                ctx.globals().set("__hasEvents", has_events)?;
                 ctx.eval::<(), _>(include_str!("host.js"))
             });
             engine.run("vencord.js", |ctx| ctx.eval::<(), _>(bundle));

@@ -12,6 +12,7 @@ use std::{
     ffi::c_void,
     mem::offset_of,
     panic::catch_unwind,
+    path::Path,
     sync::{
         Arc, Once,
         atomic::{AtomicBool, AtomicPtr, Ordering},
@@ -19,17 +20,17 @@ use std::{
 };
 
 use minhook::MinHook;
-use windows_sys::Win32::System::{
-    Diagnostics::Debug::ReadProcessMemory, LibraryLoader::GetModuleHandleW, Threading::GetCurrentProcess,
-};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
 use crate::{
     engine::{self, Verdict},
-    files, locate,
+    files,
+    locate::Program,
+    memory::read,
 };
 
 /// Only `execute_request` uses this text. Phoenix contains two versions of reqwest, so it is found twice.
-pub const MARKER: &str = "valid request parts";
+const MARKER: &str = "valid request parts";
 
 const METHODS: [&str; 10] = ["OPTIONS", "GET", "POST", "PUT", "DELETE", "HEAD", "TRACE", "CONNECT", "PATCH", "QUERY"];
 
@@ -98,15 +99,6 @@ unsafe extern "C" fn is_unique(_: *const *const c_void) -> bool {
 
 unsafe extern "C" fn release(owner: *const c_void, _: *const u8, _: usize) {
     unsafe { Arc::decrement_strong_count(owner.cast::<Vec<u8>>()) }
-}
-
-/// Copies memory, or returns nothing if it isn't readable, so that an unexpected layout can't crash Discord.
-fn read(address: *const u8, length: usize) -> Option<Vec<u8>> {
-    let mut buffer = vec![0; length];
-    let done = unsafe {
-        ReadProcessMemory(GetCurrentProcess(), address.cast(), buffer.as_mut_ptr().cast(), length, std::ptr::null_mut())
-    };
-    (done != 0).then_some(buffer)
 }
 
 /// The path of a request to Discord's API, like `/channels/123/messages`.
@@ -208,11 +200,14 @@ unsafe extern "C" fn detour<const INDEX: usize>() {
     )
 }
 
-pub fn install() -> Result<usize, String> {
-    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+/// The offsets of `execute_request` in the program.
+pub fn find(program: &Path) -> Result<Vec<usize>, String> {
+    Ok(Program::open(program)?.functions_using(MARKER)?.into_iter().collect())
+}
+
+pub fn install(offsets: &[usize]) -> Result<usize, String> {
     let base = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
-    let mut functions: Vec<usize> =
-        locate::functions_using(&program, MARKER)?.iter().map(|offset| base + offset).collect();
+    let mut functions: Vec<usize> = offsets.iter().map(|offset| base + offset).collect();
     let found = functions.len();
     functions.retain(|&function| has_known_layout(function as *const u8));
     if functions.is_empty() || functions.len() > ORIGINALS.len() {

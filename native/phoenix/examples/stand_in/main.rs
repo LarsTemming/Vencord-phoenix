@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-//! Stands in for Discord Phoenix in `pnpm test:native`. It has a window, and sends requests with the same library as
+//! Stands in for Discord Phoenix in `pnpm test:phoenixLoader`. It has a window, and sends requests with the same library as
 //! Phoenix to a local server. It never contacts Discord.
 //!
 //! Every line on stdin is a request, `METHOD path body`. The answer is what the server received, or `blocked`.
+//! `EVENT hex` unpacks an event instead, and answers with what is left of it.
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -15,6 +16,10 @@ use std::{
     thread,
 };
 
+#[path = r"crates/gateway/src\compression.rs"]
+mod compression;
+
+use compression::Inflater;
 use reqwest::{Body, Client};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DispatchMessageW, GetMessageW, WS_POPUP, WS_VISIBLE,
@@ -56,8 +61,16 @@ fn send_requests() {
     let client =
         Client::builder().no_proxy().resolve("discord.com", address).resolve("example.com", address).build().unwrap();
 
+    let mut inflater = Inflater::new();
     for line in std::io::stdin().lines() {
         let line = line.unwrap();
+        if let Some(event) = line.strip_prefix("EVENT ") {
+            let digits: Vec<u8> = event.trim().chars().map(|digit| digit.to_digit(16).unwrap() as u8).collect();
+            let bytes: Vec<u8> = digits.chunks(2).map(|pair| pair[0] << 4 | pair[1]).collect();
+            let event = std::hint::black_box(&mut inflater).inflate(&bytes).unwrap();
+            println!("{}", event.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+            continue;
+        }
         let mut parts = line.splitn(3, ' ');
         let (method, path, body) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap_or_default());
         let url = if path.starts_with('/') {

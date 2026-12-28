@@ -26,11 +26,12 @@ Like in regular Vencord, everything except NoTrack is off by default.
 
 ## Plugins
 
-These work, because all they need is the requests Phoenix sends to Discord:
+These work, because all they need is the requests Phoenix sends to Discord and the events it gets back:
 
 | Plugin | Differences from regular Vencord |
 | --- | --- |
 | ClearURLs | None, this runs the same source file |
+| MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
 | NoReplyMention | Always disables the ping. No user or role lists, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
 | SendTimestamps | Only the text shortcut, no date picker |
@@ -38,10 +39,16 @@ These work, because all they need is the requests Phoenix sends to Discord:
 | TextReplace | Rules are written as text, one `find => replace` per line |
 | Unindent | Runs the same source file, but only changes messages you send, not ones you receive |
 
+MessageLogger works by turning deletes into edits before Phoenix sees them, so it has some limits:
+
+- It only knows messages that arrived while Vencord was running, up to 5000. Messages from the history are deleted as usual.
+- The log is gone once Phoenix loads the channel from Discord again.
+- Messages that are deleted in bulk, for example by a moderation bot, are not kept.
+- Your own messages get no edit history.
+
 These are ported, but stay off until the loader can reach more of Phoenix:
 
 - Slash commands: CustomCommands, FriendInvites
-- Messages Phoenix receives, and its interface: MessageLogger
 - Its interface: CopyUserURLs, DisableCallIdle, NoPendingCount, PlainFolderIcon, SilentMessageToggle, UnsuppressEmbeds, ViewIcons, ViewRaw
 
 ## How the loader works
@@ -49,6 +56,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
+- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, only MessageLogger stops working.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.
 
 `pnpm test:phoenixLoader` tests all of this on a small program that sends requests like Phoenix does, without starting Discord. `cargo test` in `native/phoenix` checks whether the installed versions of Phoenix are supported.

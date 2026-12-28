@@ -19,6 +19,7 @@ struct Section {
 
 struct Image<'a> {
     data: &'a [u8],
+    header: usize,
     text: Section,
     constants: Section,
     functions: Section,
@@ -48,11 +49,21 @@ impl<'a> Image<'a> {
             })
         };
 
-        Some(Self { data, text: find(b".text\0")?, constants: find(b".rdata\0")?, functions: find(b".pdata\0")? })
+        Some(Self {
+            data,
+            header,
+            text: find(b".text\0")?,
+            constants: find(b".rdata\0")?,
+            functions: find(b".pdata\0")?,
+        })
     }
 
     fn bytes(&self, section: &Section) -> Option<&'a [u8]> {
         self.data.get(section.offset..section.offset + section.size)
+    }
+
+    fn code(&self, address: usize, length: usize) -> Option<&'a [u8]> {
+        self.bytes(&self.text)?.get(address.checked_sub(self.text.address)?..)?.get(..length)
     }
 
     fn function_entry(&self, index: usize) -> Option<(usize, usize)> {
@@ -84,52 +95,132 @@ impl<'a> Image<'a> {
         None
     }
 
-    /// Starts of all functions that refer to `text`.
-    fn functions_using(&self, text: &[u8]) -> Option<BTreeSet<usize>> {
-        let targets: Vec<usize> = memmem::find_iter(self.bytes(&self.constants)?, text)
-            .map(|offset| self.constants.address + offset)
-            .collect();
-        let code = self.bytes(&self.text)?;
+    fn function_end(&self, start: usize) -> Option<usize> {
+        let index = (0..self.functions.size / 12)
+            .find(|&index| self.function_entry(index).is_some_and(|entry| entry.0 == start))?;
+        u32_at(self.data, self.functions.offset + index * 12 + 4)
+    }
 
-        let mut functions = BTreeSet::new();
-        for (offset, bytes) in code.windows(4).enumerate() {
-            // x64 code refers to constants by their distance from the next instruction
+    /// Where the code refers to one of the addresses.
+    fn references(&self, targets: &[usize]) -> Option<Vec<usize>> {
+        let mut references = Vec::new();
+        let (Some(&first), Some(&last)) = (targets.iter().min(), targets.iter().max()) else { return Some(references) };
+
+        for (offset, bytes) in self.bytes(&self.text)?.windows(4).enumerate() {
+            // x64 code refers to addresses by their distance from the next instruction
             let distance = i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as isize;
             let address = self.text.address + offset;
-            if targets.iter().any(|&target| (address + 4).wrapping_add_signed(distance) == target) {
-                functions.extend(self.function_start(address));
+            let target = (address + 4).wrapping_add_signed(distance);
+            if target >= first && target <= last && targets.contains(&target) {
+                references.push(address);
             }
         }
-        Some(functions)
+        Some(references)
+    }
+
+    fn functions_referring_to(&self, targets: &[usize]) -> Option<BTreeSet<usize>> {
+        Some(self.references(targets)?.into_iter().filter_map(|address| self.function_start(address)).collect())
+    }
+
+    fn find_text(&self, text: &str) -> Option<Vec<usize>> {
+        let constants = self.bytes(&self.constants)?;
+        Some(memmem::find_iter(constants, text).map(|offset| self.constants.address + offset).collect())
+    }
+
+    /// Rust keeps the source file, line and column of code that can panic, as a pointer to the path and its length.
+    fn source_locations(&self, path: &str) -> Option<Vec<usize>> {
+        let base = u64::from_le_bytes(self.data.get(self.header + 48..self.header + 56)?.try_into().ok()?) as usize;
+        let constants = self.bytes(&self.constants)?;
+        // Paths can have both kinds of slashes
+        let name = path.rsplit('/').next()?;
+        let ends: Vec<usize> = memmem::find_iter(constants, name)
+            .map(|offset| offset + name.len())
+            .filter(|&end| {
+                let found = end.checked_sub(path.len()).map(|start| &constants[start..end]);
+                found.is_some_and(|found| found.iter().map(|&b| if b == b'\\' { b'/' } else { b }).eq(path.bytes()))
+            })
+            .map(|end| self.constants.address + end)
+            .collect();
+
+        let words = constants.as_chunks::<8>().0.iter().map(|&word| u64::from_le_bytes(word));
+        let mut locations = Vec::new();
+        let mut previous = 0;
+        for (index, word) in words.enumerate() {
+            let (start, length) = (previous as usize, word as usize);
+            if (path.len()..512).contains(&length) && start > base && ends.contains(&(start - base + length)) {
+                locations.push(self.constants.address + (index - 1) * 8);
+            }
+            previous = word;
+        }
+        Some(locations)
     }
 }
 
-/// Offsets from the start of a loaded program of every function that refers to `text`.
-pub fn functions_using(program: &Path, text: &str) -> Result<BTreeSet<usize>, String> {
-    let file = File::open(program).map_err(|error| error.to_string())?;
-    // Reading the file instead of the running program doesn't add all of its code to Discord's memory use
-    let data = unsafe { Mmap::map(&file) }.map_err(|error| error.to_string())?;
+/// The file of a program. Reading that instead of the running program doesn't add all of its code to Discord's memory use.
+pub struct Program(Mmap);
 
-    Image::parse(&data)
-        .and_then(|image| image.functions_using(text.as_bytes()))
-        .ok_or_else(|| format!("{} has an unexpected structure", program.display()))
+impl Program {
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let file = File::open(path).map_err(|error| error.to_string())?;
+        unsafe { Mmap::map(&file) }.map(Self).map_err(|error| error.to_string())
+    }
+
+    fn find<T>(&self, find: impl FnOnce(&Image) -> Option<T>) -> Result<T, String> {
+        Image::parse(&self.0)
+            .and_then(|image| find(&image))
+            .ok_or_else(|| "the program has an unexpected structure".into())
+    }
+
+    /// Every function that refers to `text`, as offsets from the start of the loaded program.
+    pub fn functions_using(&self, text: &str) -> Result<BTreeSet<usize>, String> {
+        self.find(|image| image.functions_referring_to(&image.find_text(text)?))
+    }
+
+    /// Every function from a Rust source file that has `bytes` in its code.
+    pub fn functions_from(&self, source: &str, bytes: [u8; 4]) -> Result<BTreeSet<usize>, String> {
+        self.find(|image| {
+            let mut functions = image.functions_referring_to(&image.source_locations(source)?)?;
+            functions.retain(|&start| {
+                let code = image.function_end(start).and_then(|end| image.code(start, end - start));
+                code.is_some_and(|code| memmem::find(code, &bytes).is_some())
+            });
+            Some(functions)
+        })
+    }
+
+    pub fn callers(&self, function: usize) -> Result<BTreeSet<usize>, String> {
+        const CALL: u8 = 0xe8;
+        self.find(|image| {
+            let mut calls = image.references(&[function])?;
+            calls.retain(|&address| image.code(address - 1, 1) == Some(&[CALL]));
+            Some(calls.into_iter().filter_map(|address| image.function_start(address)).collect())
+        })
+    }
+
+    pub fn code(&self, address: usize, length: usize) -> Option<&[u8]> {
+        Image::parse(&self.0)?.code(address, length)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{env, fs, path::PathBuf};
 
+    use crate::{events, requests};
+
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
-    fn finds_the_request_functions_of_installed_versions() {
+    fn supports_installed_versions() {
         for (folder, program) in [("Discord", "Discord.exe"), ("DiscordCanary", "DiscordCanary.exe")] {
             let root = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join(folder);
             for build in fs::read_dir(root).into_iter().flatten().flatten() {
-                let program = build.path().join(program);
-                if build.file_name().to_string_lossy().starts_with("phoenix-") && program.exists() {
-                    let functions = super::functions_using(&program, crate::requests::MARKER).unwrap();
-                    println!("{}: {functions:x?}", program.display());
-                    assert_eq!(functions.len(), 2);
+                let path = build.path().join(program);
+                if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
+                    let requests = requests::find(&path);
+                    let events = events::find(&path);
+                    println!("{}: requests {requests:x?}, events {events:x?}", path.display());
+                    assert_eq!(requests.unwrap().len(), 2);
+                    events.unwrap();
                 }
             }
         }

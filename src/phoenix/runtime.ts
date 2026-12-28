@@ -26,6 +26,7 @@ export interface PhoenixMessage {
     guild_id?: string;
     content: string;
     flags?: number;
+    nonce?: string | number;
     embeds?: unknown[];
     author: { id: string; username: string; bot?: boolean; };
 }
@@ -36,7 +37,7 @@ export interface MessageContext extends UiContext {
 }
 
 export interface GatewayHooks<P = any> {
-    /** Return false to drop the event, or a payload to replace it */
+    /** Return false to drop the event, which the loader does not support yet, or a payload to replace it */
     before?(payload: P): P | false | void;
     after?(payload: P, ok: boolean): void;
 }
@@ -93,6 +94,8 @@ export interface PhoenixRuntime {
     readonly gateway: Record<string, object | undefined>;
     hook(event: object, hooks: GatewayHooks): void;
     enqueue(event: object, payload: object): void;
+    /** For `before` hooks, to return an event of another type */
+    replaceEvent?(event: object, payload: object): any;
     here?(): { channelId: string | null; guildId: string | null; userId: string | null; };
     onUnload(cleanup: () => void): void;
     sleep(ms: number): Promise<void>;
