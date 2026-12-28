@@ -7,8 +7,8 @@
 //! Adds a page with Vencord's plugins to Discord's own settings.
 //!
 //! Phoenix has a page number for its developers that does nothing, in a category that only Discord's staff can see. Vencord
-//! shows that category under its own name. Its page opens the Developer page, with the rows replaced by Vencord's. The rows
-//! are made by Discord, so they look and work like all others, but send messages that only Vencord handles.
+//! shows that category under its own name. Its page opens another Developer page, with the rows replaced by Vencord's. The
+//! rows are made by Discord, so they look and work like all others, but send messages that only Vencord handles.
 
 mod find;
 #[cfg(test)]
@@ -45,6 +45,9 @@ const PAGE: u8 = 25;
 /// The row that Vencord's rows copy their looks from
 const MODEL: &str = "set-devmode";
 const MODEL_ID: &str = "developer_mode";
+
+/// Where the number of a view is in what opening a page returns
+const OPENED_VIEW: usize = 16;
 
 const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -99,13 +102,32 @@ static MESSAGE_TABLE: MessageTable = MessageTable {
     type_id: message_type,
 };
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ViewId {
+    number: u32,
+    generation: u32,
+}
+
 /// A context in Phoenix, for a view
 #[repr(C)]
-#[derive(Clone, Copy)]
 struct ViewContext {
     app: Pointer,
-    id: u32,
-    generation: u32,
+    view: ViewId,
+}
+
+type OpenPage = unsafe extern "C-unwind" fn(Pointer, Pointer, Pointer, Pointer) -> Pointer;
+
+/// The functions of a closure that opens a page
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct OpenTable {
+    drop: usize,
+    size: usize,
+    align: usize,
+    call_once: usize,
+    call_mut: usize,
+    call: OpenPage,
 }
 
 /// What Discord passes along when it makes the row of Developer Mode
@@ -122,11 +144,12 @@ struct Search {
 }
 
 thread_local! {
-    /// Discord's staff can see the real page, which stays as it is
+    /// Discord's staff can see the real page, which stays as it is. That is known once the list of pages was drawn.
+    static IS_STAFF: Cell<bool> = const { Cell::new(false) };
     static IS_SHOWN: Cell<bool> = const { Cell::new(false) };
-    static IS_OPEN: Cell<bool> = const { Cell::new(false) };
     static IS_BUILDING: Cell<bool> = const { Cell::new(false) };
-    static VIEW: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
+    /// The Developer page that was opened as Vencord's
+    static VIEW: Cell<Option<ViewId>> = const { Cell::new(None) };
     static LOOK: Cell<Option<Look>> = const { Cell::new(None) };
     static SEARCH: Cell<Option<Search>> = const { Cell::new(None) };
     static MESSAGE: Cell<*const Message> = const { Cell::new(null()) };
@@ -147,6 +170,9 @@ struct Row {
 struct Page {
     base: usize,
     found: Found,
+    /// Discord's, and a copy that opens Vencord's page
+    developer: OpenTable,
+    ours: OpenTable,
     rows: Vec<Row>,
     values: Mutex<(Values, Instant)>,
 }
@@ -231,7 +257,7 @@ originals! {
     receive: fn(Pointer, *const Received, Pointer, Pointer);
 }
 
-static VIEW_ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+static INSERT_ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 #[repr(C)]
 struct Header {
@@ -282,6 +308,7 @@ unsafe extern "C-unwind" fn on_filter(out: *mut RawVec, pages: *mut [usize; 4]) 
     {
         let list = unsafe { &mut *out };
         let is_staff = list.length != 0 || list.capacity != 0;
+        IS_STAFF.set(is_staff);
         IS_SHOWN.set(!is_staff);
         if !is_staff && let Some(data) = allocate(8) {
             unsafe { data.write(PAGE) };
@@ -301,57 +328,66 @@ unsafe extern "C-unwind" fn on_header(out: *mut Header, category: *const u32) ->
     unsafe { header()(out, category) }
 }
 
-/// Returns the page to show instead.
-extern "C-unwind" fn before_view(number: u32, app: Pointer, return_address: usize) -> u32 {
-    let Some(page) = page() else { return number };
-    let is_ours = number as u8 == PAGE && IS_SHOWN.get();
-    if return_address == page.base + page.found.open_view && IS_OPEN.replace(is_ours) != is_ours {
-        // Both pages are the same view, so it has to be drawn again
-        redraw(page, app);
+/// When the settings open, Discord makes a list of what opens each page. Vencord's isn't in it, so that one is added next to
+/// the Developer page.
+extern "C-unwind" fn before_insert(list: Pointer, number: u32, closure: *const Cell<usize>, table: *const OpenTable) {
+    let Some(page) = page() else { return };
+    if number as u8 != DEVELOPER || table as usize != page.base + page.found.open_table || IS_STAFF.get() {
+        return;
     }
-    if is_ours { DEVELOPER.into() } else { number }
+    let insert: unsafe extern "C-unwind" fn(Pointer, u32, *const Cell<usize>, *const OpenTable) -> Pointer =
+        unsafe { transmute(INSERT_ORIGINAL.load(Ordering::Acquire)) };
+    unsafe {
+        // It starts with the number of owners, and now has one more
+        (*closure).set((*closure).get() + 1);
+        insert(list, PAGE.into(), closure, &page.ours);
+    }
 }
 
 /// The original returns its result in two registers, so it has to return straight to its caller.
 #[unsafe(naked)]
-unsafe extern "C" fn on_view() {
+unsafe extern "C" fn on_insert() {
     std::arch::naked_asm!(
         "push rcx",
         "push rdx",
         "push r8",
         "push r9",
         "sub rsp, 40",
-        "mov ecx, edx",
-        "mov rdx, r9",
-        "mov r8, [rsp + 72]",
         "call {before}",
         "add rsp, 40",
         "pop r9",
         "pop r8",
         "pop rdx",
         "pop rcx",
-        "mov edx, eax",
         "jmp qword ptr [rip + {original}]",
-        before = sym before_view,
-        original = sym VIEW_ORIGINAL,
+        before = sym before_insert,
+        original = sym INSERT_ORIGINAL,
     )
 }
 
+/// Every time a page opens, it gets a new view. This remembers which one is Vencord's.
+unsafe extern "C-unwind" fn open_page(out: Pointer, closure: Pointer, app: Pointer, d: Pointer) -> Pointer {
+    // Only pages that Vencord added get here
+    let page = STATE.get().unwrap();
+    let result = unsafe { (page.developer.call)(out, closure, app, d) };
+    let view = unsafe { out.byte_add(OPENED_VIEW).cast::<ViewId>().read() };
+    VIEW.set(IS_SHOWN.get().then_some(view));
+    result
+}
+
 fn redraw(page: &Page, app: Pointer) {
-    if let Some((id, generation)) = VIEW.get() {
+    if let Some(view) = VIEW.get() {
         let notify: unsafe extern "C-unwind" fn(Pointer, u32, u32) =
             unsafe { transmute(page.base + page.found.notify) };
-        unsafe { notify(app, id, generation) };
+        unsafe { notify(app, view.number, view.generation) };
     }
 }
 
 unsafe extern "C-unwind" fn on_build(state: Pointer, context: *const ViewContext, c: Pointer, d: Pointer) -> Pointer {
     if page().is_some() {
-        let context = unsafe { *context };
-        VIEW.set(Some((context.id, context.generation)));
         LOOK.set(None);
         SEARCH.set(None);
-        IS_BUILDING.set(IS_OPEN.get());
+        IS_BUILDING.set(VIEW.get() == Some(unsafe { (*context).view }));
     }
     let result = unsafe { build()(state, context, c, d) };
     IS_BUILDING.set(false);
@@ -527,7 +563,7 @@ pub fn install(found: Found, folder: &Path) -> Result<(), String> {
         (found.label, on_label as Pointer, &label::ORIGINAL),
         (found.filter, on_filter as Pointer, &filter::ORIGINAL),
         (found.header, on_header as Pointer, &header::ORIGINAL),
-        (found.view, on_view as Pointer, &VIEW_ORIGINAL),
+        (found.insert, on_insert as Pointer, &INSERT_ORIGINAL),
         (found.build, on_build as Pointer, &build::ORIGINAL),
         (found.row, on_row as Pointer, &row::ORIGINAL),
         (found.switch, on_switch as Pointer, &switch::ORIGINAL),
@@ -538,7 +574,9 @@ pub fn install(found: Found, folder: &Path) -> Result<(), String> {
 
     let rows = read_plugins(folder)?.iter().map(Row::for_plugin).collect();
     let values = Mutex::new((Values::read(), Instant::now()));
-    STATE.set(Page { base, found, rows, values }).map_err(|_| "it was added twice")?;
+    let developer = unsafe { ((base + found.open_table) as *const OpenTable).read() };
+    let ours = OpenTable { call: open_page, ..developer };
+    STATE.set(Page { base, found, developer, ours, rows, values }).map_err(|_| "it was added twice")?;
 
     for (offset, detour, original) in &hooks {
         let target = (base + offset) as Pointer;

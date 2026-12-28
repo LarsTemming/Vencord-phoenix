@@ -15,7 +15,7 @@ use std::{
 use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 use memchr::memmem;
 
-use super::{DEVELOPER, PAGE};
+use super::{DEVELOPER, OPENED_VIEW, PAGE};
 use crate::locate::{Image, Program};
 
 /// Offsets from the start of the loaded program.
@@ -30,9 +30,10 @@ pub struct Found {
     /// The category for Discord's staff, and its list of pages
     pub category: usize,
     pub category_pages: usize,
-    /// `fn(settings, page, context, app) -> view`, and where it returns to when Discord wants the open page
-    pub view: usize,
-    pub open_view: usize,
+    /// `fn(list, page, closure, table) -> closure or null`, adds what opens a page
+    pub insert: usize,
+    /// The functions of the closure that opens the Developer page
+    pub open_table: usize,
     /// `fn(state, context) -> element`, makes the Developer page
     pub build: usize,
     /// Makes the row for Developer Mode
@@ -140,43 +141,59 @@ fn categories(image: &Image) -> Option<Vec<(usize, usize, usize)>> {
     Some(found)
 }
 
-/// The function that is passed the number of the open page right before one that the sidebar uses for every page.
-fn find_view(
-    image: &Image,
-    candidates: &BTreeSet<usize>,
-    sidebar: usize,
-    callees: &BTreeSet<usize>,
-) -> Option<(usize, usize)> {
-    let mut views = BTreeSet::new();
-    for &start in candidates {
-        let Some(code) = image.function(start).filter(|code| start != sidebar && code.len() < 400) else { continue };
-        let code = decode(start, code);
-        let Some(load) = code.iter().position(|instruction| {
-            instruction.code() == Code::Mov_r8_rm8
-                && instruction.op1_kind() == OpKind::Memory
-                && instruction.memory_displacement64() >= 0x200
-        }) else {
-            continue;
-        };
+/// Whether a function turns a new view into what opening a page returns, with the view's number where the loader reads it.
+fn puts_view_in_page(image: &Image, start: usize) -> bool {
+    let Some(code) = image.function(start).filter(|code| code.len() < 120) else { return false };
+    let code = decode(start, code);
+    let kept_in = |argument: Register| {
+        let is_copy = |i: &&Instruction| i.mnemonic() == Mnemonic::Mov && i.op1_register() == argument;
+        code.iter().find(is_copy).map(|i| i.op0_register())
+    };
+    let (Some(out), Some(view)) = (kept_in(Register::RCX), kept_in(Register::RDX)) else { return false };
+    let number = code
+        .iter()
+        .position(|i| i.code() == Code::Mov_r64_rm64 && i.memory_base() == view && i.memory_displacement64() == 0);
+    number.is_some_and(|position| {
+        code[position..].iter().any(|i| {
+            i.code() == Code::Mov_rm64_r64
+                && i.memory_base() == out
+                && i.memory_displacement64() == OPENED_VIEW as u64
+                && i.op1_register() == code[position].op0_register()
+        })
+    })
+}
 
-        let page = code[load].op0_register().full_register32();
-        let with_page: Vec<(usize, usize)> = code[load..]
-            .split_inclusive(|instruction| call(instruction).is_some())
-            .filter(|part| {
-                part.iter().any(|i| {
-                    i.mnemonic() == Mnemonic::Mov && i.op0_register() == Register::EDX && i.op1_register() == page
-                })
-            })
-            .filter_map(|part| Some((next_call(part)?, part.last()?.next_ip() as usize)))
-            .collect();
-        if let [view, (other, _)] = with_page[..]
-            && callees.contains(&other)
-            && !callees.contains(&view.0)
-        {
-            views.insert(view);
+/// Each page has a function that adds it to the list of pages. The Developer page's is the only one that gets its number.
+fn find_open(image: &Image) -> Option<(usize, usize)> {
+    // mov dl, 17
+    const NUMBER: [u8; 2] = [0xb2, DEVELOPER];
+    let base = image.base()?;
+    let (start, code) = image.all_code()?;
+    let mut adders = BTreeSet::new();
+    for offset in memmem::find_iter(code, &NUMBER) {
+        let address = start + offset;
+        let next = decode(address, image.code(address, 24)?);
+        adders.extend(next.iter().take(3).find_map(call));
+    }
+
+    let mut found = BTreeSet::new();
+    for adder in adders {
+        if image.function(adder).is_none_or(|code| !(100..200).contains(&code.len())) {
+            continue;
+        }
+        let code = function(image, adder)?;
+        let table = code.iter().position(|i| loaded(i).is_some() && i.op0_register() == Register::R9);
+        let Some(position) = table else { continue };
+        let (Some(table), Some(insert)) = (loaded(&code[position]), next_call(&code[position..])) else { continue };
+        let word = |index: usize| image.word(table + index * 8);
+        let is_closure = word(2) == Some(8) && word(4).is_some() && word(4) == word(5);
+        let Some(open) = word(5).filter(|_| is_closure).and_then(|open| open.checked_sub(base)) else { continue };
+        let Some(open) = function(image, open) else { continue };
+        if open.iter().filter_map(call).any(|callee| puts_view_in_page(image, callee)) {
+            found.insert((insert, table));
         }
     }
-    (views.len() == 1).then(|| views.first().copied())?
+    (found.len() == 1).then(|| found.first().copied())?
 }
 
 struct Rows {
@@ -331,33 +348,20 @@ fn search(image: &Image) -> Result<Found, &'static str> {
     let build_code = function(image, build).ok_or("the Developer page")?;
     let rows = find_rows(image, &build_code, &devmode).ok_or("rows")?;
 
-    let gets_page =
-        |part: &&[Instruction]| part.iter().any(|i| i.code() == Code::Mov_r8_rm8 && i.op0_register() == Register::DL);
-    let parts = sidebar_code.split_inclusive(|instruction| call(instruction).is_some());
-    let callees: BTreeSet<usize> = parts.filter(gets_page).filter_map(next_call).collect();
     let message_types = image
         .constant(rows.message_type, 16)
         .and_then(|bytes| image.find_constant(bytes))
         .ok_or("the messages of the page")?;
-    let targets: Vec<usize> = callees.iter().chain(&message_types).copied().collect();
-    let (mut candidates, mut casts) = (BTreeSet::new(), BTreeSet::new());
-    for address in image.references(&targets).ok_or("the code")? {
-        let Some(user) = image.function_start(address) else { continue };
-        let is_call = image.code(address - 1, 1) == Some(&[0xe8]);
-        // The function that returns the type is as short as this, but belongs to the one before it
-        let is_cast = image.function(user).is_some_and(|code| (64..200).contains(&code.len()));
-        if is_call {
-            candidates.insert(user);
-        } else if is_cast {
-            casts.insert(user);
-        }
-    }
-    let (view, open_view) = find_view(image, &candidates, sidebar, &callees).ok_or("the view of a page")?;
-
+    // The function that returns the type is as short as this, but belongs to the one before it
+    let is_cast = |user: &usize| image.function(*user).is_some_and(|code| (64..200).contains(&code.len()));
+    let casts = image.references(&message_types).ok_or("the code")?;
+    let casts: BTreeSet<usize> =
+        casts.into_iter().filter_map(|address| image.function_start(address)).filter(is_cast).collect();
     let casts: Vec<usize> = casts.into_iter().collect();
     let receivers = image.references(&casts).ok_or("the code")?;
     let receivers = receivers.into_iter().filter_map(|address| image.function_start(address)).collect();
     let receive = find_receiver(image, &receivers).ok_or("the messages of the page")?;
+    let (insert, open_table) = find_open(image).ok_or("the list of pages")?;
     let notify = find_notify(image).ok_or("how to draw a page again")?;
 
     Ok(Found {
@@ -366,8 +370,8 @@ fn search(image: &Image) -> Result<Found, &'static str> {
         header,
         category,
         category_pages,
-        view,
-        open_view,
+        insert,
+        open_table,
         build,
         row: rows.row,
         switch: rows.switch,

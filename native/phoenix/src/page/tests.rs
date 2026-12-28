@@ -7,7 +7,7 @@
 //! Hooks functions that stand in for Discord's, with the same arguments and the same ownership of memory. They use all of
 //! their arguments, because the compiler doesn't pass them otherwise.
 
-use std::{env, fs, hint::black_box, slice, str};
+use std::{cell::RefCell, env, fs, hint::black_box, slice, str};
 
 use iced_x86::{Decoder, DecoderOptions};
 
@@ -15,7 +15,8 @@ use super::*;
 
 thread_local! {
     static STAFF: Cell<bool> = const { Cell::new(false) };
-    static OPEN_PAGE: Cell<u32> = const { Cell::new(0) };
+    static PAGES: RefCell<Vec<ListedPage>> = const { RefCell::new(Vec::new()) };
+    static OPEN_VIEW: Cell<ViewId> = const { Cell::new(ViewId { number: 10, generation: 1 }) };
     static SEARCHING: Cell<bool> = const { Cell::new(false) };
     static NOTIFIED: Cell<usize> = const { Cell::new(0) };
     static RECEIVED: Cell<usize> = const { Cell::new(0) };
@@ -29,6 +30,9 @@ struct Element {
     is_disabled: bool,
     received: Received,
 }
+
+/// The page's number, and the closure that opens it
+type ListedPage = (u8, *const Cell<usize>, *const OpenTable);
 
 const STAFF_PAGES: [u8; 3] = [22, 23, 24];
 static CATEGORY: [u32; 4] = [1, 0, 0, 0];
@@ -69,16 +73,33 @@ unsafe extern "C-unwind" fn fake_header(out: *mut Header, category: *const u32) 
     out
 }
 
+/// Returns the closure that it replaces, if there is one.
 #[inline(never)]
-extern "C" fn fake_view(unused1: Pointer, number: u32, unused2: Pointer, unused3: Pointer) -> usize {
-    black_box((unused1, unused2, unused3));
-    black_box(number as usize) + 1000
+unsafe extern "C-unwind" fn fake_insert(
+    list: Pointer,
+    number: u32,
+    closure: *const Cell<usize>,
+    table: *const OpenTable,
+) -> Pointer {
+    assert_eq!(list as usize, 3);
+    PAGES.with_borrow_mut(|pages| pages.push((black_box(number) as u8, closure, table)));
+    null_mut()
 }
 
+/// Makes a new view, like Discord does each time.
 #[inline(never)]
-extern "C" fn fake_open_view(app: Pointer) -> usize {
-    black_box(fake_view(null_mut(), black_box(OPEN_PAGE.get()), null_mut(), app))
+unsafe extern "C-unwind" fn fake_open_developer(out: Pointer, closure: Pointer, app: Pointer, d: Pointer) -> Pointer {
+    black_box((closure, d));
+    assert_eq!(app as usize, 9);
+    let number = OPEN_VIEW.get().number + 1;
+    OPEN_VIEW.set(ViewId { number, generation: 1 });
+    unsafe { out.byte_add(OPENED_VIEW).cast::<ViewId>().write(OPEN_VIEW.get()) };
+    out
 }
+
+static DEVELOPER_TABLE: OpenTable =
+    OpenTable { drop: 1, size: 144, align: 8, call_once: 2, call_mut: 3, call: fake_open_developer };
+static OTHER_TABLE: OpenTable = OpenTable { size: 72, ..DEVELOPER_TABLE };
 
 #[inline(never)]
 unsafe extern "C-unwind" fn fake_row(
@@ -202,7 +223,7 @@ unsafe extern "C-unwind" fn fake_receive(
 
 #[inline(never)]
 unsafe extern "C-unwind" fn fake_notify(app: Pointer, id: u32, generation: u32) {
-    assert_eq!((app as usize, id, generation), (9, 10, 11));
+    assert_eq!((app as usize, ViewId { number: id, generation }), (9, OPEN_VIEW.get()));
     NOTIFIED.set(black_box(NOTIFIED.get()) + 1);
 }
 
@@ -214,14 +235,37 @@ fn return_address(caller: Pointer, function: Pointer) -> Pointer {
     call.unwrap().next_ip() as Pointer
 }
 
-fn open(number: u32) -> usize {
-    OPEN_PAGE.set(number);
-    fake_open_view(9 as Pointer)
+/// Makes the list of pages, and returns their numbers and how many owners the Developer page's closure has.
+fn open_settings() -> (Vec<u8>, usize) {
+    PAGES.with_borrow_mut(Vec::clear);
+    let closures: &[Cell<usize>; 2] = Box::leak(Box::new([Cell::new(1), Cell::new(1)]));
+    unsafe {
+        fake_insert(3 as Pointer, 16, &closures[0], &OTHER_TABLE);
+        fake_insert(3 as Pointer, 17, &closures[1], &DEVELOPER_TABLE);
+    }
+    assert_eq!(closures[0].get(), 1);
+    let mut numbers: Vec<u8> = PAGES.with_borrow(|pages| pages.iter().map(|page| page.0).collect());
+    numbers.sort_unstable();
+    (numbers, closures[1].get())
+}
+
+/// Opens a page if it is in the list. Discord shows nothing for the others.
+fn open(number: u8) -> bool {
+    let Some((_, closure, table)) = PAGES.with_borrow(|pages| pages.iter().find(|page| page.0 == number).copied())
+    else {
+        return false;
+    };
+    let mut out = [0_u64; 8];
+    unsafe {
+        assert_eq!(((*table).drop, (*table).size, (*table).align), (1, 144, 8));
+        ((*table).call)(out.as_mut_ptr().cast(), closure.cast_mut().cast(), 9 as Pointer, null_mut());
+    }
+    true
 }
 
 /// Draws the Developer page and passes what is on it to `check`, before Discord would free it.
 fn draw<T>(check: impl FnOnce(&[&Element]) -> T) -> T {
-    let context = ViewContext { app: 9 as Pointer, id: 10, generation: 11 };
+    let context = ViewContext { app: 9 as Pointer, view: OPEN_VIEW.get() };
     unsafe {
         let list = Box::from_raw(fake_build(null_mut(), &context, null_mut(), null_mut()).cast::<RawVec>());
         assert!(list.length <= list.capacity && is_block(list.data, list.capacity * 8));
@@ -298,8 +342,8 @@ fn adds_a_page() {
         header: offset(fake_header as Pointer),
         category: offset(CATEGORY.as_ptr() as Pointer),
         category_pages: offset(STAFF_PAGES.as_ptr() as Pointer),
-        view: offset(fake_view as Pointer),
-        open_view: offset(return_address(fake_open_view as Pointer, fake_view as Pointer)),
+        insert: offset(fake_insert as Pointer),
+        open_table: offset((&raw const DEVELOPER_TABLE).cast_mut().cast()),
         build: offset(fake_build as Pointer),
         row: offset(fake_row as Pointer),
         switch: offset(fake_switch as Pointer),
@@ -310,26 +354,28 @@ fn adds_a_page() {
         receive: offset(fake_receive as Pointer),
         notify: offset(fake_notify as Pointer),
     };
-    assert_eq!((sidebar_pages(), titles().len()), (vec![], 1));
+    assert_eq!((sidebar_pages(), titles().len(), open_settings()), (vec![], 1, (vec![16, 17], 1)));
     install(found, &folder).unwrap();
 
     // Staff keep their own page
     STAFF.set(true);
     assert_eq!(sidebar_pages(), [22]);
-    assert_eq!((category_title().as_str(), page_title(25).as_str(), open(25)), ("Staff Only", "Phoenix Dev", 1025));
+    assert_eq!((category_title().as_str(), page_title(25).as_str()), ("Staff Only", "Phoenix Dev"));
+    assert_eq!((open_settings(), open(25)), ((vec![16, 17], 1), false));
     STAFF.set(false);
 
     assert_eq!(sidebar_pages(), [25]);
     assert_eq!((category_title().as_str(), page_title(25).as_str()), ("Vencord", "Plugins"));
     assert_eq!(page_title(17), "Developer");
+    assert_eq!(open_settings(), (vec![16, 17, 25], 2));
 
     // The real Developer page stays the same, and its switches still reach Discord
-    assert_eq!(open(17), 1017);
+    assert!(open(17));
     assert_eq!(titles(), [("Developer Mode".to_owned(), false)]);
     click("Developer Mode");
     assert_eq!((RECEIVED.get(), NOTIFIED.get()), (1, 0));
 
-    assert_eq!((open(25), NOTIFIED.get()), (1017, 1));
+    assert!(open(25));
     let rows = |rows: &[(&str, bool)]| -> Vec<(String, bool)> {
         rows.iter().map(|(title, is_on)| ((*title).to_owned(), *is_on)).collect()
     };
@@ -344,7 +390,7 @@ fn adds_a_page() {
     click("First: A");
     click("Third");
     assert_eq!(titles(), rows(&[("First", true), ("First: A", false), ("Second", true), ("Third", false)]));
-    assert_eq!((RECEIVED.get(), NOTIFIED.get()), (1, 4));
+    assert_eq!((RECEIVED.get(), NOTIFIED.get()), (1, 3));
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(folder.join("settings.json")).unwrap()).unwrap();
     assert_eq!(saved, serde_json::json!({ "Other": 5, "First": true, "First_a": false, "Third": false }));
@@ -353,7 +399,9 @@ fn adds_a_page() {
     assert_eq!(titles(), []);
     SEARCHING.set(false);
 
-    assert_eq!((open(17), NOTIFIED.get()), (1017, 5));
+    assert!(open(17));
     assert_eq!(titles(), [("Developer Mode".to_owned(), false)]);
+    assert!(open(25));
+    assert_eq!(titles().len(), 4);
     fs::remove_dir_all(folder).unwrap();
 }
