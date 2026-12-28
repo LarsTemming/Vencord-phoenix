@@ -17,7 +17,7 @@ struct Section {
     offset: usize,
 }
 
-struct Image<'a> {
+pub struct Image<'a> {
     data: &'a [u8],
     header: usize,
     text: Section,
@@ -58,11 +58,15 @@ impl<'a> Image<'a> {
         })
     }
 
+    pub fn base(&self) -> Option<usize> {
+        Some(u64::from_le_bytes(self.data.get(self.header + 48..self.header + 56)?.try_into().ok()?) as usize)
+    }
+
     fn bytes(&self, section: &Section) -> Option<&'a [u8]> {
         self.data.get(section.offset..section.offset + section.size)
     }
 
-    fn code(&self, address: usize, length: usize) -> Option<&'a [u8]> {
+    pub fn code(&self, address: usize, length: usize) -> Option<&'a [u8]> {
         self.bytes(&self.text)?.get(address.checked_sub(self.text.address)?..)?.get(..length)
     }
 
@@ -71,17 +75,21 @@ impl<'a> Image<'a> {
         Some((u32_at(self.data, entry)?, u32_at(self.data, entry + 8)?))
     }
 
-    /// The start of the function that contains `address`, from the table Windows uses for unwinding.
-    fn function_start(&self, mut address: usize) -> Option<usize> {
-        for _ in 0..32 {
-            let (mut low, mut high) = (0, self.functions.size / 12);
-            while low < high {
-                let middle = (low + high) / 2;
-                let start = self.function_entry(middle)?.0;
-                if start != 0 && start <= address { low = middle + 1 } else { high = middle }
-            }
+    /// The last entry that starts at or before `address`, in the table Windows uses for unwinding.
+    fn function_index(&self, address: usize) -> Option<usize> {
+        let (mut low, mut high) = (0, self.functions.size / 12);
+        while low < high {
+            let middle = (low + high) / 2;
+            let start = self.function_entry(middle)?.0;
+            if start != 0 && start <= address { low = middle + 1 } else { high = middle }
+        }
+        low.checked_sub(1)
+    }
 
-            let (start, unwind) = self.function_entry(low.checked_sub(1)?)?;
+    /// The start of the function that contains `address`.
+    pub fn function_start(&self, mut address: usize) -> Option<usize> {
+        for _ in 0..32 {
+            let (start, unwind) = self.function_entry(self.function_index(address)?)?;
             let info = unwind.checked_sub(self.constants.address)? + self.constants.offset;
             let is_continuation = (self.data.get(info)? >> 3) & 4 != 0;
             if !is_continuation {
@@ -96,13 +104,13 @@ impl<'a> Image<'a> {
     }
 
     fn function_end(&self, start: usize) -> Option<usize> {
-        let index = (0..self.functions.size / 12)
-            .find(|&index| self.function_entry(index).is_some_and(|entry| entry.0 == start))?;
+        let index = self.function_index(start)?;
+        (self.function_entry(index)?.0 == start).then_some(())?;
         u32_at(self.data, self.functions.offset + index * 12 + 4)
     }
 
     /// Where the code refers to one of the addresses.
-    fn references(&self, targets: &[usize]) -> Option<Vec<usize>> {
+    pub fn references(&self, targets: &[usize]) -> Option<Vec<usize>> {
         let mut references = Vec::new();
         let (Some(&first), Some(&last)) = (targets.iter().min(), targets.iter().max()) else { return Some(references) };
 
@@ -123,13 +131,34 @@ impl<'a> Image<'a> {
     }
 
     fn find_text(&self, text: &str) -> Option<Vec<usize>> {
+        self.find_constant(text.as_bytes())
+    }
+
+    pub fn find_constant(&self, bytes: &[u8]) -> Option<Vec<usize>> {
         let constants = self.bytes(&self.constants)?;
-        Some(memmem::find_iter(constants, text).map(|offset| self.constants.address + offset).collect())
+        Some(memmem::find_iter(constants, bytes).map(|offset| self.constants.address + offset).collect())
+    }
+
+    pub fn constant(&self, address: usize, length: usize) -> Option<&'a [u8]> {
+        self.bytes(&self.constants)?.get(address.checked_sub(self.constants.address)?..)?.get(..length)
+    }
+
+    pub fn word(&self, address: usize) -> Option<usize> {
+        Some(u64::from_le_bytes(self.constant(address, 8)?.try_into().ok()?) as usize)
+    }
+
+    /// The code of the whole function that starts at `start`.
+    pub fn function(&self, start: usize) -> Option<&'a [u8]> {
+        self.code(start, self.function_end(start)?.checked_sub(start)?)
+    }
+
+    pub fn all_code(&self) -> Option<(usize, &'a [u8])> {
+        Some((self.text.address, self.bytes(&self.text)?))
     }
 
     /// Rust keeps the source file, line and column of code that can panic, as a pointer to the path and its length.
     fn source_locations(&self, path: &str) -> Option<Vec<usize>> {
-        let base = u64::from_le_bytes(self.data.get(self.header + 48..self.header + 56)?.try_into().ok()?) as usize;
+        let base = self.base()?;
         let constants = self.bytes(&self.constants)?;
         // Paths can have both kinds of slashes
         let name = path.rsplit('/').next()?;
@@ -165,7 +194,7 @@ impl Program {
         unsafe { Mmap::map(&file) }.map(Self).map_err(|error| error.to_string())
     }
 
-    fn find<T>(&self, find: impl FnOnce(&Image) -> Option<T>) -> Result<T, String> {
+    pub fn find<T>(&self, find: impl FnOnce(&Image) -> Option<T>) -> Result<T, String> {
         Image::parse(&self.0)
             .and_then(|image| find(&image))
             .ok_or_else(|| "the program has an unexpected structure".into())
@@ -206,7 +235,7 @@ impl Program {
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, requests};
+    use crate::{events, page, requests};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -218,9 +247,11 @@ mod tests {
                 if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
                     let requests = requests::find(&path);
                     let events = events::find(&path);
-                    println!("{}: requests {requests:x?}, events {events:x?}", path.display());
+                    let page = page::find(&path);
+                    println!("{}: requests {requests:x?}, events {events:x?}, page {page:x?}", path.display());
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
+                    page.unwrap();
                 }
             }
         }

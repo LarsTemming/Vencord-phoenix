@@ -46,7 +46,7 @@ Turn on **Load Vencord when Discord starts**. From then on, Vencord starts with 
 
 Then turn on the plugins you want. Almost everything is off at first, and changes apply right away. See [which plugins work](src/phoenix/README.md#plugins).
 
-To open the settings again later, click the Vencord icon next to the clock. Windows may hide it behind the arrow there.
+You can also turn plugins on and off in Discord itself: open Discord's settings and go to **Plugins** under **Vencord**. Options with text or numbers are only in the Vencord settings window. To open that again later, click the Vencord icon next to the clock. Windows may hide it behind the arrow there.
 
 If you'd rather not have Vencord in the background, leave that switch off and start Discord with `.\dist\phoenix\vencord-phoenix.exe` instead.
 

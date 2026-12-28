@@ -6,7 +6,10 @@
 
 //! The settings window.
 
-use std::time::{Duration, Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Layout, Margin, RichText,
@@ -315,6 +318,11 @@ fn set_style(context: &egui::Context) {
     });
 }
 
+fn program_folder() -> Result<PathBuf, String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok(program.with_file_name(""))
+}
+
 pub fn show() -> Result<(), String> {
     let window = unsafe { FindWindowW(std::ptr::null(), wide(TITLE).as_ptr()) };
     if !window.is_null() {
@@ -333,7 +341,7 @@ pub fn show() -> Result<(), String> {
     let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
     let create = |context: &eframe::CreationContext| {
         set_style(&context.egui_ctx);
-        let (plugins, error) = match read_plugins() {
+        let (plugins, error) = match program_folder().and_then(|folder| read_plugins(&folder)) {
             Ok(plugins) => (plugins, None),
             Err(error) => (Vec::new(), Some(error)),
         };

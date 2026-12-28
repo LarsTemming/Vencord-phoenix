@@ -1,0 +1,554 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+//! Adds a page with Vencord's plugins to Discord's own settings.
+//!
+//! Phoenix has a page number for its developers that does nothing, in a category that only Discord's staff can see. Vencord
+//! shows that category under its own name. Its page opens the Developer page, with the rows replaced by Vencord's. The rows
+//! are made by Discord, so they look and work like all others, but send messages that only Vencord handles.
+
+mod find;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    mem::{offset_of, transmute},
+    path::Path,
+    ptr::{null, null_mut},
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicPtr, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use minhook::MinHook;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+
+use self::find::Found;
+pub use self::find::find;
+use crate::{
+    files,
+    memory::{RawVec, allocate, free, grow, is_block},
+    settings::{Kind, Plugin, Values, read_plugins},
+};
+
+/// The numbers of Discord's pages
+const DEVELOPER: u8 = 17;
+const PAGE: u8 = 25;
+
+/// The row that Vencord's rows copy their looks from
+const MODEL: &str = "set-devmode";
+const MODEL_ID: &str = "developer_mode";
+
+const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
+
+type Pointer = *mut c_void;
+
+/// `SharedString`, or the lack of one
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Text {
+    kind: usize,
+    data: *const u8,
+    length: usize,
+}
+
+impl Text {
+    const NONE: Self = Self { kind: 0xff, data: null(), length: 0 };
+
+    const fn new(text: &'static str) -> Self {
+        Self { kind: 0x18, data: text.as_ptr(), length: text.len() }
+    }
+}
+
+/// `Rc<dyn Any>` points to this. The rows keep it, and it is never freed.
+#[repr(C)]
+struct Message {
+    strong: Cell<usize>,
+    weak: Cell<usize>,
+    key: &'static str,
+    value: bool,
+}
+
+#[repr(C)]
+struct MessageTable {
+    drop: extern "C" fn(Pointer),
+    size: usize,
+    align: usize,
+    type_id: extern "C" fn(*mut [u64; 2]) -> *mut [u64; 2],
+}
+
+extern "C" fn drop_message(_: Pointer) {}
+
+extern "C" fn message_type(out: *mut [u64; 2]) -> *mut [u64; 2] {
+    // Only has to differ from the types in Phoenix, which are hashes
+    unsafe { out.write([u64::from_le_bytes(*b"Vencord "), u64::from_le_bytes(*b"settings")]) };
+    out
+}
+
+static MESSAGE_TABLE: MessageTable = MessageTable {
+    drop: drop_message,
+    size: size_of::<Message>() - offset_of!(Message, key),
+    align: align_of::<Message>(),
+    type_id: message_type,
+};
+
+/// A context in Phoenix, for a view
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ViewContext {
+    app: Pointer,
+    id: u32,
+    generation: u32,
+}
+
+/// What Discord passes along when it makes the row of Developer Mode
+#[derive(Clone, Copy)]
+struct Look {
+    first: usize,
+    theme: Pointer,
+}
+
+#[derive(Clone, Copy)]
+struct Search {
+    context: Pointer,
+    arguments: [Pointer; 2],
+}
+
+thread_local! {
+    /// Discord's staff can see the real page, which stays as it is
+    static IS_SHOWN: Cell<bool> = const { Cell::new(false) };
+    static IS_OPEN: Cell<bool> = const { Cell::new(false) };
+    static IS_BUILDING: Cell<bool> = const { Cell::new(false) };
+    static VIEW: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
+    static LOOK: Cell<Option<Look>> = const { Cell::new(None) };
+    static SEARCH: Cell<Option<Search>> = const { Cell::new(None) };
+    static MESSAGE: Cell<*const Message> = const { Cell::new(null()) };
+}
+
+struct Row {
+    /// Its name in `settings.json`
+    key: &'static str,
+    title: &'static str,
+    description: &'static str,
+    is_on_by_default: bool,
+    is_required: bool,
+    turn_off: *const Message,
+    turn_on: *const Message,
+    options: Vec<Row>,
+}
+
+struct Page {
+    base: usize,
+    found: Found,
+    rows: Vec<Row>,
+    values: Mutex<(Values, Instant)>,
+}
+
+// The messages in it are only used on Phoenix's main thread
+unsafe impl Send for Page {}
+unsafe impl Sync for Page {}
+
+static STATE: OnceLock<Page> = OnceLock::new();
+static IS_READY: AtomicBool = AtomicBool::new(false);
+
+fn page() -> Option<&'static Page> {
+    if IS_READY.load(Ordering::Acquire) { STATE.get() } else { None }
+}
+
+fn keep(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+impl Row {
+    fn new(key: &str, title: String, description: String, is_on_by_default: bool) -> Self {
+        let key = keep(key.to_owned());
+        let message = |value| -> *const Message {
+            // More owners than there can ever be, so that Discord doesn't free it
+            Box::leak(Box::new(Message { strong: Cell::new(1 << 40), weak: Cell::new(1 << 40), key, value }))
+        };
+        Self {
+            key,
+            title: keep(title),
+            description: keep(description),
+            is_on_by_default,
+            is_required: false,
+            turn_off: message(false),
+            turn_on: message(true),
+            options: Vec::new(),
+        }
+    }
+
+    fn for_plugin(plugin: &Plugin) -> Self {
+        let mut description = plugin.description.clone();
+        if plugin.settings.iter().any(|setting| !matches!(setting.kind, Kind::Switch)) {
+            let end = if description.ends_with(['.', '!', '?']) { "" } else { "." };
+            description += end;
+            description += " The Vencord settings window has more options.";
+        }
+
+        let switches = plugin.settings.iter().filter(|setting| matches!(setting.kind, Kind::Switch));
+        let options = switches.map(|setting| {
+            let title = format!("{}: {}", plugin.name, setting.title);
+            Self::new(&setting.key, title, setting.description.clone(), setting.default == true)
+        });
+        let options = options.collect();
+        let row = Self::new(&plugin.name, plugin.name.clone(), description, plugin.is_on_by_default);
+        Self { is_required: plugin.is_required, options, ..row }
+    }
+}
+
+macro_rules! originals {
+    ($($name:ident: fn($($argument:ty),*) $(-> $result:ty)?;)*) => {
+        $(
+            mod $name {
+                pub static ORIGINAL: super::AtomicPtr<super::c_void> = super::AtomicPtr::new(std::ptr::null_mut());
+            }
+            /// What Discord's function does without Vencord
+            #[allow(clippy::too_many_arguments)]
+            fn $name() -> unsafe extern "C-unwind" fn($($argument),*) $(-> $result)? {
+                unsafe { transmute($name::ORIGINAL.load(Ordering::Acquire)) }
+            }
+        )*
+    };
+}
+
+originals! {
+    label: fn(*mut Text, u8) -> *mut Text;
+    filter: fn(*mut RawVec, *mut [usize; 4]) -> *mut RawVec;
+    header: fn(*mut Header, *const u32) -> *mut Header;
+    build: fn(Pointer, *const ViewContext, Pointer, Pointer) -> Pointer;
+    row: fn(*mut RowId, *mut RowTitle, u16, usize, *mut RowDetails, u8, u8, Pointer) -> Pointer;
+    switch: fn(Pointer, Pointer, Pointer, u8, u8, *const Message, *const MessageTable, Pointer) -> Pointer;
+    wrap: fn(Pointer, *const u8, usize, Pointer, Pointer, Pointer) -> Pointer;
+    children: fn(Pointer, *mut RawVec) -> Pointer;
+    receive: fn(Pointer, *const Received, Pointer, Pointer);
+}
+
+static VIEW_ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
+#[repr(C)]
+struct Header {
+    level: u32,
+    title: Text,
+}
+
+#[repr(C)]
+struct RowId {
+    data: *const u8,
+    length: usize,
+    kind: usize,
+    unused: usize,
+}
+
+#[repr(C)]
+struct RowTitle {
+    title: Text,
+    label: Text,
+}
+
+#[repr(C)]
+struct RowDetails {
+    first: usize,
+    description: Text,
+}
+
+/// `&Rc<dyn Any>`
+#[repr(C)]
+struct Received {
+    message: *const Message,
+    table: *const MessageTable,
+}
+
+unsafe extern "C-unwind" fn on_label(out: *mut Text, number: u8) -> *mut Text {
+    if number == PAGE && IS_SHOWN.get() {
+        unsafe { out.write(Text::new("Plugins")) };
+        return out;
+    }
+    unsafe { label()(out, number) }
+}
+
+unsafe extern "C-unwind" fn on_filter(out: *mut RawVec, pages: *mut [usize; 4]) -> *mut RawVec {
+    let first = unsafe { (*pages)[0] };
+    let result = unsafe { filter()(out, pages) };
+    if let Some(page) = page()
+        && first == page.base + page.found.category_pages
+    {
+        let list = unsafe { &mut *out };
+        let is_staff = list.length != 0 || list.capacity != 0;
+        IS_SHOWN.set(!is_staff);
+        if !is_staff && let Some(data) = allocate(8) {
+            unsafe { data.write(PAGE) };
+            *list = RawVec { capacity: 8, data, length: 1 };
+        }
+    }
+    result
+}
+
+unsafe extern "C-unwind" fn on_header(out: *mut Header, category: *const u32) -> *mut Header {
+    let is_ours = page().is_some_and(|page| category as usize == page.base + page.found.category);
+    if is_ours && IS_SHOWN.get() {
+        let level = if unsafe { *category } == 1 { 3 } else { 2 };
+        unsafe { out.write(Header { level, title: Text::new("Vencord") }) };
+        return out;
+    }
+    unsafe { header()(out, category) }
+}
+
+/// Returns the page to show instead.
+extern "C-unwind" fn before_view(number: u32, app: Pointer, return_address: usize) -> u32 {
+    let Some(page) = page() else { return number };
+    let is_ours = number as u8 == PAGE && IS_SHOWN.get();
+    if return_address == page.base + page.found.open_view && IS_OPEN.replace(is_ours) != is_ours {
+        // Both pages are the same view, so it has to be drawn again
+        redraw(page, app);
+    }
+    if is_ours { DEVELOPER.into() } else { number }
+}
+
+/// The original returns its result in two registers, so it has to return straight to its caller.
+#[unsafe(naked)]
+unsafe extern "C" fn on_view() {
+    std::arch::naked_asm!(
+        "push rcx",
+        "push rdx",
+        "push r8",
+        "push r9",
+        "sub rsp, 40",
+        "mov ecx, edx",
+        "mov rdx, r9",
+        "mov r8, [rsp + 72]",
+        "call {before}",
+        "add rsp, 40",
+        "pop r9",
+        "pop r8",
+        "pop rdx",
+        "pop rcx",
+        "mov edx, eax",
+        "jmp qword ptr [rip + {original}]",
+        before = sym before_view,
+        original = sym VIEW_ORIGINAL,
+    )
+}
+
+fn redraw(page: &Page, app: Pointer) {
+    if let Some((id, generation)) = VIEW.get() {
+        let notify: unsafe extern "C-unwind" fn(Pointer, u32, u32) =
+            unsafe { transmute(page.base + page.found.notify) };
+        unsafe { notify(app, id, generation) };
+    }
+}
+
+unsafe extern "C-unwind" fn on_build(state: Pointer, context: *const ViewContext, c: Pointer, d: Pointer) -> Pointer {
+    if page().is_some() {
+        let context = unsafe { *context };
+        VIEW.set(Some((context.id, context.generation)));
+        LOOK.set(None);
+        SEARCH.set(None);
+        IS_BUILDING.set(IS_OPEN.get());
+    }
+    let result = unsafe { build()(state, context, c, d) };
+    IS_BUILDING.set(false);
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C-unwind" fn on_row(
+    id: *mut RowId,
+    title: *mut RowTitle,
+    a: u16,
+    b: usize,
+    details: *mut RowDetails,
+    is_on: u8,
+    is_disabled: u8,
+    theme: Pointer,
+) -> Pointer {
+    if IS_BUILDING.get() {
+        let id = unsafe { &*id };
+        if id.length == MODEL.len() && unsafe { std::slice::from_raw_parts(id.data, id.length) } == MODEL.as_bytes() {
+            LOOK.set(Some(Look { first: unsafe { (*details).first }, theme }));
+        }
+    }
+    unsafe { row()(id, title, a, b, details, is_on, is_disabled, theme) }
+}
+
+unsafe extern "C-unwind" fn on_wrap(
+    context: Pointer,
+    id: *const u8,
+    length: usize,
+    element: Pointer,
+    a: Pointer,
+    b: Pointer,
+) -> Pointer {
+    if IS_BUILDING.get()
+        && length == MODEL_ID.len()
+        && unsafe { std::slice::from_raw_parts(id, length) } == MODEL_ID.as_bytes()
+    {
+        SEARCH.set(Some(Search { context, arguments: [a, b] }));
+    }
+    unsafe { wrap()(context, id, length, element, a, b) }
+}
+
+/// Gives a switch that Vencord makes its own message.
+#[allow(clippy::too_many_arguments)]
+unsafe extern "C-unwind" fn on_switch(
+    id: Pointer,
+    label: Pointer,
+    options: Pointer,
+    is_on: u8,
+    is_disabled: u8,
+    mut message: *const Message,
+    mut table: *const MessageTable,
+    theme: Pointer,
+) -> Pointer {
+    let ours = MESSAGE.replace(null());
+    if !ours.is_null() {
+        // Discord just made this one for the switch and nothing else has it
+        if unsafe { (*message).strong.get() } == 1 {
+            free(message.cast_mut().cast());
+        }
+        (message, table) = (ours, &raw const MESSAGE_TABLE);
+    }
+    unsafe { switch()(id, label, options, is_on, is_disabled, message, table, theme) }
+}
+
+/// Makes a row, or nothing if the search hides it.
+fn make_row(item: &Row, is_on: bool, look: Look, search: Search) -> Pointer {
+    let make = |anchor: &'static str| unsafe {
+        let mut id = RowId { data: item.key.as_ptr(), length: item.key.len(), kind: 0, unused: 0 };
+        let mut title = RowTitle { title: Text::new(item.title), label: Text::NONE };
+        let mut details = RowDetails { first: look.first, description: Text::new(item.description) };
+        MESSAGE.set(if is_on { item.turn_off } else { item.turn_on });
+        let element =
+            row()(&mut id, &mut title, 0xffff, 0, &mut details, is_on.into(), item.is_required.into(), look.theme);
+        MESSAGE.set(null());
+        wrap()(search.context, anchor.as_ptr(), anchor.len(), element, search.arguments[0], search.arguments[1])
+    };
+    let element = make(item.key);
+    if element.is_null() { make(MODEL_ID) } else { element }
+}
+
+fn make_rows(page: &Page) -> Vec<Pointer> {
+    let (Some(look), Some(search)) = (LOOK.get(), SEARCH.get()) else { return Vec::new() };
+    let Ok(mut values) = page.values.lock() else { return Vec::new() };
+    if values.1.elapsed() >= RELOAD_INTERVAL {
+        values.0.reload();
+        values.1 = Instant::now();
+    }
+
+    let mut elements = Vec::new();
+    for item in &page.rows {
+        let is_on = item.is_required || values.0.is_on(item.key, item.is_on_by_default);
+        elements.push(make_row(item, is_on, look, search));
+        for option in item.options.iter().filter(|_| is_on) {
+            elements.push(make_row(option, values.0.is_on(option.key, option.is_on_by_default), look, search));
+        }
+    }
+    elements.retain(|element| !element.is_null());
+    elements
+}
+
+/// Replaces the rows of the Developer page. Only the list changes hands, so its memory has to stay Discord's.
+fn replace_rows(page: &Page, list: &mut RawVec) {
+    let drop_element: unsafe extern "C-unwind" fn(*mut Pointer) =
+        unsafe { transmute(page.base + page.found.drop_element) };
+    let size = list.capacity.saturating_mul(size_of::<Pointer>());
+    if list.length > list.capacity || !is_block(list.data, size) {
+        return;
+    }
+
+    let elements = make_rows(page);
+    let old = list.data.cast::<Pointer>();
+    for index in 0..std::mem::take(&mut list.length) {
+        unsafe { drop_element(old.add(index)) };
+    }
+    if elements.len() > list.capacity
+        && let Some(data) = grow(list.data, elements.len() * size_of::<Pointer>())
+    {
+        (list.data, list.capacity) = (data, elements.len());
+    }
+    let data = list.data.cast::<Pointer>();
+    for mut element in elements {
+        if list.length < list.capacity {
+            unsafe { data.add(list.length).write(element) };
+            list.length += 1;
+        } else {
+            unsafe { drop_element(&mut element) };
+        }
+    }
+}
+
+unsafe extern "C-unwind" fn with_children(element: Pointer, list: *mut RawVec, return_address: usize) -> Pointer {
+    if IS_BUILDING.get()
+        && let Some(page) = page()
+        && return_address == page.base + page.found.after_children
+    {
+        IS_BUILDING.set(false);
+        replace_rows(page, unsafe { &mut *list });
+    }
+    unsafe { children()(element, list) }
+}
+
+/// Phoenix uses this function for many lists. The one that matters is known by where it returns to.
+#[unsafe(naked)]
+unsafe extern "C" fn on_children() {
+    std::arch::naked_asm!("mov r8, [rsp]", "jmp {with_children}", with_children = sym with_children)
+}
+
+unsafe extern "C-unwind" fn on_receive(closure: Pointer, received: *const Received, window: Pointer, app: Pointer) {
+    let received = unsafe { &*received };
+    if !std::ptr::eq(received.table, &MESSAGE_TABLE) {
+        return unsafe { receive()(closure, received, window, app) };
+    }
+
+    let (Some(page), message) = (page(), unsafe { &*received.message }) else { return };
+    if let Ok(mut values) = page.values.lock() {
+        let values = &mut values.0;
+        values.reload();
+        values.set(message.key, message.value.into());
+        values.save();
+        if let Some(error) = &values.error {
+            files::log("error", &format!("[Settings] {error}"));
+        }
+    }
+    redraw(page, app);
+}
+
+/// `folder` is where Vencord is installed.
+pub fn install(found: Found, folder: &Path) -> Result<(), String> {
+    let base = unsafe { GetModuleHandleW(null()) } as usize;
+    let hooks: [(usize, Pointer, &AtomicPtr<c_void>); 10] = [
+        (found.label, on_label as Pointer, &label::ORIGINAL),
+        (found.filter, on_filter as Pointer, &filter::ORIGINAL),
+        (found.header, on_header as Pointer, &header::ORIGINAL),
+        (found.view, on_view as Pointer, &VIEW_ORIGINAL),
+        (found.build, on_build as Pointer, &build::ORIGINAL),
+        (found.row, on_row as Pointer, &row::ORIGINAL),
+        (found.switch, on_switch as Pointer, &switch::ORIGINAL),
+        (found.wrap, on_wrap as Pointer, &wrap::ORIGINAL),
+        (found.children, on_children as Pointer, &children::ORIGINAL),
+        (found.receive, on_receive as Pointer, &receive::ORIGINAL),
+    ];
+
+    let rows = read_plugins(folder)?.iter().map(Row::for_plugin).collect();
+    let values = Mutex::new((Values::read(), Instant::now()));
+    STATE.set(Page { base, found, rows, values }).map_err(|_| "it was added twice")?;
+
+    for (offset, detour, original) in &hooks {
+        let target = (base + offset) as Pointer;
+        let trampoline = unsafe { MinHook::create_hook(target, *detour) }.map_err(|status| format!("{status:?}"))?;
+        original.store(trampoline, Ordering::Release);
+    }
+    // Until all of them work, every hook only calls the original
+    for (offset, ..) in &hooks {
+        unsafe { MinHook::enable_hook((base + offset) as Pointer) }.map_err(|status| format!("{status:?}"))?;
+    }
+    IS_READY.store(true, Ordering::Release);
+    Ok(())
+}

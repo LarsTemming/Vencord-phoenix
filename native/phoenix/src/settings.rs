@@ -8,7 +8,8 @@
 //! Vencord applies changes to the settings file while Discord runs.
 
 use std::{
-    env, fs,
+    fs,
+    path::Path,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -70,8 +71,9 @@ fn read_setting(value: &Value) -> Option<Setting> {
     })
 }
 
-pub fn read_plugins() -> Result<Vec<Plugin>, String> {
-    let path = env::current_exe().map_err(|error| error.to_string())?.with_file_name("plugins.json");
+/// `folder` is where Vencord is installed.
+pub fn read_plugins(folder: &Path) -> Result<Vec<Plugin>, String> {
+    let path = folder.join("plugins.json");
     let missing = |error: &dyn std::fmt::Display| format!("Could not read {}: {error}", path.display());
     let list = fs::read_to_string(&path).map_err(|error| missing(&error))?;
     let list: Vec<Value> = serde_json::from_str(&list).map_err(|error| missing(&error))?;

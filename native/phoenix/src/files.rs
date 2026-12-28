@@ -7,7 +7,7 @@
 use std::{
     fs,
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{LazyLock, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -29,11 +29,15 @@ pub fn log(level: &str, text: &str) {
     }
 }
 
-/// `vencord.js` is next to this library.
-pub fn read_bundle(library: HMODULE) -> Result<String, String> {
+/// Where this library and the other files of Vencord are.
+pub fn folder(library: HMODULE) -> PathBuf {
     let mut buffer = [0u16; 1024];
     let length = unsafe { GetModuleFileNameW(library, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
-    let path = Path::new(&String::from_utf16_lossy(&buffer[..length])).with_file_name("vencord.js");
+    PathBuf::from(String::from_utf16_lossy(&buffer[..length])).with_file_name("")
+}
+
+pub fn read_bundle(folder: &Path) -> Result<String, String> {
+    let path = folder.join("vencord.js");
     fs::read_to_string(&path).map_err(|error| format!("could not read {}: {error}", path.display()))
 }
 

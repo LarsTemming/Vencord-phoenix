@@ -25,7 +25,9 @@ None of Discord's files are changed.
 
 ## Settings
 
-The settings window edits `%LOCALAPPDATA%\VencordPhoenix\settings.json`. You can also edit that file yourself. Changes apply when it is saved. `vencord.log` in the same folder shows what Vencord is doing.
+Plugins and options that are switches are in Discord's own settings, on the page **Plugins** under **Vencord**. The settings window has all options.
+
+Both edit `%LOCALAPPDATA%\VencordPhoenix\settings.json`. You can also edit that file yourself. Changes apply when it is saved. `vencord.log` in the same folder shows what Vencord is doing.
 
 Like in regular Vencord, everything except NoTrack is off by default.
 
@@ -63,6 +65,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, only MessageLogger stops working.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
+- The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.
 
 `pnpm test:phoenixLoader` tests all of this on a small program that sends requests like Phoenix does, without starting Discord. `cargo test` in `native/phoenix` checks whether the installed versions of Phoenix are supported.

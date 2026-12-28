@@ -13,7 +13,10 @@ mod events;
 mod files;
 mod locate;
 mod memory;
+mod page;
 mod requests;
+#[allow(dead_code)]
+mod settings;
 mod shared;
 
 use std::{sync::Once, thread};
@@ -47,17 +50,27 @@ pub extern "system" fn vencord_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -
 
 fn load(library: HMODULE) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
-    let (requests, events) = thread::scope(|scope| {
+    let folder = files::folder(library);
+    let (requests, events, page) = thread::scope(|scope| {
         let events = scope.spawn(|| events::find(&program));
-        (requests::find(&program), events.join().unwrap_or_else(|_| Err("the search failed".into())))
+        let page = scope.spawn(|| page::find(&program));
+        (
+            requests::find(&program),
+            events.join().unwrap_or_else(|_| Err("the search failed".into())),
+            page.join().unwrap_or_else(|_| Err("the search failed".into())),
+        )
     });
 
-    engine::start(files::read_bundle(library)?, events.is_ok())?;
+    engine::start(files::read_bundle(&folder)?, events.is_ok())?;
     let hooks = requests::install(&requests?)?;
     // Only a few plugins need events, so the others still work without them
     let events = events.and_then(events::install);
     if let Err(error) = &events {
         files::log("warn", &format!("[Loader] Plugins can't see events: {error}"));
+    }
+    match page.and_then(|found| page::install(found, &folder)) {
+        Ok(()) => files::log("info", "[Loader] Added Vencord to Discord's settings"),
+        Err(error) => files::log("warn", &format!("[Loader] Vencord is not in Discord's settings: {error}")),
     }
     let with_events = if events.is_ok() { " and events" } else { "" };
     files::log("info", &format!("[Loader] Ready, {hooks} request function(s){with_events} hooked"));

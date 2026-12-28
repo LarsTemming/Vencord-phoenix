@@ -13,6 +13,7 @@ mod background;
 #[allow(dead_code)]
 #[path = "../../discord.rs"]
 mod discord;
+#[path = "../../settings.rs"]
 mod settings;
 #[allow(dead_code)]
 #[path = "../../shared.rs"]
