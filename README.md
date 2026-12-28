@@ -14,9 +14,59 @@ The cutest Discord client mod
 
 ![](https://github.com/user-attachments/assets/3fac98c0-c411-4d2a-97a3-13b7da8687a2)
 
-## Discord Phoenix
+## Installing for Discord Phoenix
 
-This fork can also be built for Phoenix, Discord's native client. See [src/phoenix](src/phoenix/README.md) for how to install it and which plugins it has.
+Phoenix is Discord's native client. There is no ready-made download for it yet, so you build Vencord yourself. This only works on Windows.
+
+### 1. Install what you need
+
+- [Git](https://git-scm.com/downloads/win)
+- [Node.js](https://nodejs.org) 22 or newer
+- [Rust](https://rustup.rs) 1.88 or newer. Its installer also offers the Visual Studio C++ build tools, which you need too
+
+### 2. Download and build
+
+Open PowerShell in the folder where you want to keep Vencord, and run these one by one:
+
+```powershell
+git clone -b phoenix https://github.com/LarsTemming/Vencord-phoenix.git
+cd Vencord-phoenix
+npx pnpm@12.29.0 install
+npx pnpm@12.29.0 buildPhoenix
+npx pnpm@12.29.0 buildPhoenixLoader
+```
+
+### 3. Start Discord with Vencord
+
+```powershell
+.\dist\phoenix\vencord-phoenix.exe
+```
+
+This starts Discord if it isn't running, and says `Vencord is running` when it is done. Do this each time you restart Discord. Add `--channel canary` or `--channel ptb` for another version of Discord.
+
+### 4. Turn on plugins
+
+Almost everything is off at first, and there is no settings page yet. Press <kbd>Win</kbd>+<kbd>R</kbd> and open this file:
+
+```
+%LOCALAPPDATA%\VencordPhoenix\settings.json
+```
+
+Change `false` to `true` for the plugins you want, and save the file. It applies right away. See [which plugins work](src/phoenix/README.md#plugins).
+
+### Updating and removing
+
+To update, close Discord, run `git pull` in the `Vencord-phoenix` folder, and repeat the last three commands of step 2.
+
+To remove it, close Discord and delete the `Vencord-phoenix` folder and `%LOCALAPPDATA%\VencordPhoenix`. Discord's own files are never changed, so if you start Discord the normal way, it runs without Vencord.
+
+### If it doesn't work
+
+- **Your antivirus blocks it:** it can flag the loader, because it loads code into another program.
+- **It stopped working after a Discord update:** the loader may need changes for the new version. `vencord.log`, next to `settings.json`, says what went wrong.
+- **You use the older Discord app:** this loader is only for Phoenix. Use the [original Vencord](https://vencord.dev/download) instead.
+
+Client mods are against Discord's Terms of Service, and Discord can detect this one. More details are in [src/phoenix](src/phoenix/README.md).
 
 ## Features
 
@@ -31,9 +81,9 @@ This fork can also be built for Phoenix, Discord's native client. See [src/phoen
 -   Settings sync: Keep your plugins and their settings synchronised between devices / apps (optional)
 
 
-## Installing / Uninstalling
+## Installing the original Vencord
 
-Visit https://vencord.dev/download
+For the regular Discord app, visit https://vencord.dev/download
 
 ## Join our Support/Community Server
 
