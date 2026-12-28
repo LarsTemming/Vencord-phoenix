@@ -1,5 +1,7 @@
 # Vencord for Discord Phoenix
 
+This is unofficial, and not made or supported by the Vencord team or Discord.
+
 Phoenix is Discord's native client. It is a compiled Rust app without Electron, webpack or React, so the regular Vencord build can't be injected into it. This folder has a separate build for it, and [native/phoenix](../../native/phoenix) has the loader that runs it inside Phoenix.
 
 Client mods are against Discord's Terms of Service. Phoenix checks itself for code that isn't Discord's, and Vencord does not hide from that. Antivirus programs can also flag the loader, because it loads code into another program.
