@@ -24,22 +24,25 @@ const { total, failures } = JSON.parse(await runInContext("runScenarios()", cont
 /** Runs the build in the loader's own `host.js`, to see what it does without the parts it can't reach */
 function testHost() {
     const replies = [];
-    const settings = { DisableCallIdle: true, ViewRaw: true, SilentMessageToggle: true };
+    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, ViewRaw: true, SilentMessageToggle: true };
     const held = {};
+    const hidden = {};
     const native = {
         ...Object.fromEntries(["log", "subscribe", "saveSettings", "saveStorage"].map(name => [name, () => { }])),
         fetch: () => { },
         holdTimer: (timer, isHeld) => { held[timer] = isHeld; },
+        hideCount: (count, isHidden) => { hidden[count] = isHidden; },
+        usePlainFolders: isPlain => { hidden.folders = isPlain; },
         reply: (...reply) => replies.push(reply)
     };
-    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasMenus: true, __hasTimers: true });
+    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasMenus: true, __hasTimers: true, __hasCounts: true, __hasFolders: true });
     for (const file of ["../../native/phoenix/src/host.js", "../../dist/phoenix/vencord.js"]) {
         runInContext(readFileSync(resolve(import.meta.dirname, file), "utf-8"), host, { filename: file });
     }
 
-    deepEqual(held, { dmCall: true, guildAfk: true });
-    host.__host.reloadSettings(JSON.stringify({ ...settings, DisableCallIdle: false }));
-    deepEqual(held, { dmCall: false, guildAfk: false });
+    deepEqual([held, hidden], [{ dmCall: true, guildAfk: true }, { friendRequests: true, folders: true }]);
+    host.__host.reloadSettings(JSON.stringify({ ...settings, DisableCallIdle: false, NoPendingCount: false, PlainFolderIcon: false }));
+    deepEqual([held, hidden], [{ dmCall: false, guildAfk: false }, { friendRequests: false, folders: false }]);
 
     const message = { id: "2", channel_id: "1", content: "hi", author: { id: "5", username: "someone" } };
     host.__host.event(1, "MESSAGE_CREATE", JSON.stringify(message));

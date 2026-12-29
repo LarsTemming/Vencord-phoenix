@@ -20,7 +20,7 @@ use std::{
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::{Value, json};
 
-use crate::{events::SUBSCRIBED, files, timers};
+use crate::{events::SUBSCRIBED, files, timers, tweaks};
 
 const SETTINGS: &str = "settings.json";
 const STORAGE: &str = "storage.json";
@@ -151,6 +151,18 @@ fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     native
         .set("holdTimer", Function::new(ctx.clone(), |timer: String, is_held: bool| timers::hold(&timer, is_held))?)?;
     native.set(
+        "hideCount",
+        Function::new(ctx.clone(), |count: String, is_hidden: bool| tweaks::hide_count(&count, is_hidden))?,
+    )?;
+    native.set(
+        "usePlainFolders",
+        Function::new(ctx.clone(), |is_plain: bool| {
+            if let Err(error) = tweaks::use_plain_folders(is_plain) {
+                files::log("error", &format!("[Loader] Could not change the icons of folders: {error}"));
+            }
+        })?,
+    )?;
+    native.set(
         "sleep",
         Function::new(ctx.clone(), |id: u32, ms: f64| {
             let time = Instant::now() + Duration::from_millis(ms.clamp(0.0, 3_600_000.0) as u64);
@@ -274,6 +286,8 @@ pub struct Features {
     pub events: bool,
     pub menus: bool,
     pub timers: bool,
+    pub counts: bool,
+    pub folders: bool,
 }
 
 pub fn start(bundle: String, features: Features) -> Result<(), String> {
@@ -299,6 +313,8 @@ pub fn start(bundle: String, features: Features) -> Result<(), String> {
                 ctx.globals().set("__hasEvents", features.events)?;
                 ctx.globals().set("__hasMenus", features.menus)?;
                 ctx.globals().set("__hasTimers", features.timers)?;
+                ctx.globals().set("__hasCounts", features.counts)?;
+                ctx.globals().set("__hasFolders", features.folders)?;
                 ctx.eval::<(), _>(include_str!("host.js"))
             });
             engine.run("vencord.js", |ctx| ctx.eval::<(), _>(bundle));

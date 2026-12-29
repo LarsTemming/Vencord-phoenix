@@ -8,6 +8,7 @@
 
 use std::{collections::BTreeSet, fs::File, path::Path};
 
+use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic};
 use memchr::memmem;
 use memmap2::Mmap;
 
@@ -126,6 +127,19 @@ impl<'a> Image<'a> {
         Some(references)
     }
 
+    /// Every function that calls `function`.
+    pub fn callers(&self, function: usize) -> Option<BTreeSet<usize>> {
+        const CALL: u8 = 0xe8;
+        let mut calls = self.references(&[function])?;
+        calls.retain(|&address| self.code(address - 1, 1) == Some(&[CALL]));
+        Some(calls.into_iter().filter_map(|address| self.function_start(address)).collect())
+    }
+
+    /// Every function that refers to `text`.
+    pub fn functions_using(&self, text: &str) -> Option<BTreeSet<usize>> {
+        self.functions_referring_to(&self.find_text(text)?)
+    }
+
     fn functions_referring_to(&self, targets: &[usize]) -> Option<BTreeSet<usize>> {
         Some(self.references(targets)?.into_iter().filter_map(|address| self.function_start(address)).collect())
     }
@@ -185,6 +199,24 @@ impl<'a> Image<'a> {
     }
 }
 
+pub fn decode(start: usize, code: &[u8]) -> Vec<Instruction> {
+    Decoder::with_ip(64, code, start as u64, DecoderOptions::NONE).into_iter().collect()
+}
+
+pub fn function(image: &Image, start: usize) -> Option<Vec<Instruction>> {
+    Some(decode(start, image.function(start)?))
+}
+
+pub fn call(instruction: &Instruction) -> Option<usize> {
+    (instruction.code() == Code::Call_rel32_64).then(|| instruction.near_branch_target() as usize)
+}
+
+/// The address that a `lea` loads.
+pub fn loaded(instruction: &Instruction) -> Option<usize> {
+    (instruction.mnemonic() == Mnemonic::Lea && instruction.is_ip_rel_memory_operand())
+        .then(|| instruction.ip_rel_memory_address() as usize)
+}
+
 /// The file of a program. Reading that instead of the running program doesn't add all of its code to Discord's memory use.
 pub struct Program(Mmap);
 
@@ -202,7 +234,7 @@ impl Program {
 
     /// Every function that refers to `text`, as offsets from the start of the loaded program.
     pub fn functions_using(&self, text: &str) -> Result<BTreeSet<usize>, String> {
-        self.find(|image| image.functions_referring_to(&image.find_text(text)?))
+        self.find(|image| image.functions_using(text))
     }
 
     /// Every function from a Rust source file that has `bytes` in its code.
@@ -218,12 +250,7 @@ impl Program {
     }
 
     pub fn callers(&self, function: usize) -> Result<BTreeSet<usize>, String> {
-        const CALL: u8 = 0xe8;
-        self.find(|image| {
-            let mut calls = image.references(&[function])?;
-            calls.retain(|&address| image.code(address - 1, 1) == Some(&[CALL]));
-            Some(calls.into_iter().filter_map(|address| image.function_start(address)).collect())
-        })
+        self.find(|image| image.callers(function))
     }
 
     pub fn constant(&self, address: usize, length: usize) -> Option<&[u8]> {
@@ -245,7 +272,7 @@ impl Program {
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, menus, page, requests, timers};
+    use crate::{events, menus, page, requests, timers, tweaks};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -260,13 +287,16 @@ mod tests {
                     let menus = menus::find(&path);
                     let page = page::find(&path);
                     let timers = timers::find(&path);
+                    let (counts, folders) = (tweaks::find_counts(&path), tweaks::find_folders(&path));
                     println!("{}: requests {requests:x?}, events {events:x?}", path.display());
-                    println!("{menus:x?}\n{page:x?}\ntimers {timers:x?}");
+                    println!("{menus:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}");
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
                     menus.unwrap();
                     page.unwrap();
                     timers.unwrap();
+                    counts.unwrap();
+                    folders.unwrap();
                 }
             }
         }

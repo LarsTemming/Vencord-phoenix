@@ -16,7 +16,7 @@ use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Reg
 use memchr::memmem;
 
 use super::{DEVELOPER, OPENED_VIEW, PAGE};
-use crate::locate::{Image, Program};
+use crate::locate::{Image, Program, call, decode, function, loaded};
 
 /// Offsets from the start of the loaded program.
 #[derive(Debug)]
@@ -56,24 +56,6 @@ pub struct Found {
 const ROW_CODE: [u64; 2] = [0xd6f2_dad5_7694_92bb, 0xc0f5_bf61_8302_344b];
 
 const TABLE_ENTRY: usize = 0x40;
-
-fn decode(start: usize, code: &[u8]) -> Vec<Instruction> {
-    Decoder::with_ip(64, code, start as u64, DecoderOptions::NONE).into_iter().collect()
-}
-
-fn function(image: &Image, start: usize) -> Option<Vec<Instruction>> {
-    Some(decode(start, image.function(start)?))
-}
-
-fn call(instruction: &Instruction) -> Option<usize> {
-    (instruction.code() == Code::Call_rel32_64).then(|| instruction.near_branch_target() as usize)
-}
-
-/// The address that a `lea` loads.
-fn loaded(instruction: &Instruction) -> Option<usize> {
-    (instruction.mnemonic() == Mnemonic::Lea && instruction.is_ip_rel_memory_operand())
-        .then(|| instruction.ip_rel_memory_address() as usize)
-}
 
 fn next_call(code: &[Instruction]) -> Option<usize> {
     code.iter().find_map(call)

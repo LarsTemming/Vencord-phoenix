@@ -8,15 +8,19 @@
 //! heap and can be resized and freed from here.
 
 use std::{
+    arch::asm,
     ffi::c_void,
     sync::atomic::{AtomicPtr, Ordering},
 };
 
 use minhook::MinHook;
 use windows_sys::Win32::System::{
-    Diagnostics::Debug::ReadProcessMemory,
+    Diagnostics::Debug::{FlushInstructionCache, ReadProcessMemory},
     LibraryLoader::GetModuleHandleW,
-    Memory::{GetProcessHeap, HeapAlloc, HeapFree, HeapReAlloc, HeapSize, HeapValidate},
+    Memory::{
+        GetProcessHeap, HeapAlloc, HeapFree, HeapReAlloc, HeapSize, HeapValidate, PAGE_EXECUTE_READWRITE,
+        VirtualProtect,
+    },
     Threading::GetCurrentProcess,
 };
 
@@ -71,10 +75,37 @@ pub fn free(data: *mut u8) {
     unsafe { HeapFree(GetProcessHeap(), 0, data.cast()) };
 }
 
+/// Where an offset of the program is loaded.
+pub fn address(offset: usize) -> *mut u8 {
+    unsafe { GetModuleHandleW(std::ptr::null()).cast::<u8>().add(offset) }
+}
+
+/// Changes two bytes of code in one step, so that other threads see either the old or the new instruction.
+pub unsafe fn replace_code(target: *mut u8, from: [u8; 2], to: [u8; 2]) -> Result<(), String> {
+    const CACHE_LINE: usize = 64;
+    let current = read(target, 2).ok_or("the code isn't readable")?;
+    if current == to {
+        return Ok(());
+    }
+    if current != from || target as usize % CACHE_LINE == CACHE_LINE - 1 {
+        return Err("the code is not as expected".into());
+    }
+    unsafe {
+        let mut before = 0;
+        if VirtualProtect(target.cast(), 2, PAGE_EXECUTE_READWRITE, &mut before) == 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        asm!("mov word ptr [{}], {:x}", in(reg) target, in(reg) u16::from_le_bytes(to), options(nostack, preserves_flags));
+        VirtualProtect(target.cast(), 2, before, &mut before);
+        FlushInstructionCache(GetCurrentProcess(), target.cast(), 2);
+    }
+    Ok(())
+}
+
 /// Replaces the function at an offset of the program. `original` gets a function that does what it did before.
 pub fn hook(offset: usize, detour: *mut c_void, original: &AtomicPtr<c_void>) -> Result<(), String> {
     unsafe {
-        let target = GetModuleHandleW(std::ptr::null()).cast::<u8>().add(offset).cast::<c_void>();
+        let target = address(offset).cast::<c_void>();
         let trampoline = MinHook::create_hook(target, detour).map_err(|status| format!("{status:?}"))?;
         original.store(trampoline, Ordering::Release);
         MinHook::enable_hook(target).map_err(|status| format!("{status:?}"))

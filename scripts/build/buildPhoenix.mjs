@@ -71,6 +71,8 @@ function writePluginList() {
         messages: { onSend: ignore },
         menus: { addMessageCopy: ignore },
         disableCallIdle: ignore,
+        hideCount: ignore,
+        plainFolderIcons: ignore,
         discord: { onRequest: ignore }
     };
     runInContext(readFileSync("dist/phoenix/vencord.js", "utf-8"), createContext({ phoenix }));

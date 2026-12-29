@@ -35,7 +35,7 @@ Like in regular Vencord, everything except NoTrack is off by default.
 
 ## Plugins
 
-These work, because all they need is the requests Phoenix sends to Discord and the events it gets back:
+These work:
 
 | Plugin | Differences from regular Vencord |
 | --- | --- |
@@ -44,8 +44,10 @@ These work, because all they need is the requests Phoenix sends to Discord and t
 | CustomCommands | You send `!name` as a message instead of picking a slash command, and write the commands in the settings window, one `name => message` per line. Text after the name fills in the arguments |
 | DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
+| NoPendingCount | No option for Nitro offers. Counts change the next time Discord draws them |
 | NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that arrived while Vencord was running, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
+| PlainFolderIcon | None. Closed folders look like open ones |
 | SendTimestamps | Only the text shortcut, no date picker |
 | SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
 | SilentTyping | No chat bar button and no command |
@@ -74,7 +76,7 @@ MessageLogger works by turning deletes into edits before Phoenix sees them, so i
 These are ported, but stay off until the loader can reach more of Phoenix:
 
 - Slash commands: FriendInvites
-- Its interface: NoPendingCount, PlainFolderIcon, UnsuppressEmbeds
+- Its interface: UnsuppressEmbeds
 
 ## How the loader works
 
@@ -84,6 +86,8 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, MessageLogger and the plugins for the menu of messages stop working, and NoReplyMention and Unindent only change what you send.
 - The submenu for messages is Discord's own "Message Details", which normally only shows up for messages with emojis. The loader finds the functions that make it by the texts in them, and adds to its list. If anything is different, only the plugins that need it are missing.
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
+- The counts of friend and message requests come from three small functions, which the loader finds by the buttons that use them. It passes 0 to them, like when there are no requests.
+- Folders get a plain icon by changing one jump in memory, which normally depends on whether a folder is open. The loader only changes it if it is exactly as expected, and restores it when you turn the plugin off.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.

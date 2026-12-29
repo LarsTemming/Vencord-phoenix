@@ -33,8 +33,8 @@ export const noPendingCount = definePhoenixPlugin({
     authors: [Devs.amia],
     settings: noPendingCountSettings,
     setup: () => [
-        noPendingCountSettings.store.hideFriendRequestsCount ? phoenix.ui.hideCount?.("friendRequests") : undefined,
-        noPendingCountSettings.store.hideMessageRequestsCount ? phoenix.ui.hideCount?.("messageRequests") : undefined
+        noPendingCountSettings.store.hideFriendRequestsCount ? phoenix.hideCount!("friendRequests") : undefined,
+        noPendingCountSettings.store.hideMessageRequestsCount ? phoenix.hideCount!("messageRequests") : undefined
     ]
 });
 
@@ -49,5 +49,5 @@ export const plainFolderIcon = definePhoenixPlugin({
     name: "PlainFolderIcon",
     description: "Dont show the small guild icons in folders",
     authors: [Devs.botato],
-    setup: () => [phoenix.ui.plainFolderIcons?.()]
+    setup: () => [phoenix.plainFolderIcons!()]
 });

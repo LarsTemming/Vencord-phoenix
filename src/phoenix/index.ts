@@ -34,13 +34,15 @@ const menuPlugins = [copyEmojiMarkdown, copyUserURLs, viewIcons, viewRaw, voiceD
 
 const commandPlugins = [friendInvites];
 
-const interfacePlugins = [noPendingCount, plainFolderIcon, unsuppressEmbeds];
+const interfacePlugins = [unsuppressEmbeds];
 
 initPlugins([
     ...requestPlugins,
     ...phoenix.gateway.messageDelete ? eventPlugins : [],
     ...phoenix.menus ? menuPlugins : [],
     ...phoenix.disableCallIdle ? [disableCallIdle] : [],
+    ...phoenix.hideCount ? [noPendingCount] : [],
+    ...phoenix.plainFolderIcons ? [plainFolderIcon] : [],
     ...phoenix.commands ? commandPlugins : [],
     ...phoenix.ui ? interfacePlugins : []
 ].sort((a, b) => a.name.localeCompare(b.name)));

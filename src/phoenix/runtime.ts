@@ -139,6 +139,10 @@ export interface PhoenixRuntime {
     };
     /** Missing if the loader doesn't know the timers of this Phoenix build */
     disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
+    /** Missing if the loader doesn't know the buttons above the direct messages in this Phoenix build */
+    hideCount?(count: "friendRequests" | "messageRequests"): Remover;
+    /** Missing if the loader doesn't know the list of servers in this Phoenix build */
+    plainFolderIcons?(): Remover;
     /** Missing until the loader can change the rest of Phoenix's interface */
     readonly ui: {
         addComposerButton(options: { icon: string; label: string; tint?: number; onPress(ctx: UiContext): void; }): ComposerButton;
@@ -152,10 +156,6 @@ export interface PhoenixRuntime {
             onPress(ctx: MessageContext): void;
         }): Remover;
         toast(text: string): void;
-
-        // Missing on some Phoenix builds and platforms
-        hideCount?(count: "friendRequests" | "messageRequests"): Remover;
-        plainFolderIcons?(): Remover;
     };
 }
 

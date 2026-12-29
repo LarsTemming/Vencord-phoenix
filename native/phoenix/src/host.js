@@ -5,8 +5,8 @@
  */
 
 // The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `ui` and `commands` are
-// missing, because the loader has no hooks for those parts of Phoenix yet. `menus` and
-// `disableCallIdle` are there if it found them
+// missing, because the loader has no hooks for those parts of Phoenix yet. `menus`, `disableCallIdle`, `hideCount` and
+// `plainFolderIcons` are there if it found them
 
 (() => {
     const native = globalThis.__native;
@@ -20,8 +20,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const { __hasEvents: hasEvents, __hasMenus: hasMenus, __hasTimers: hasTimers } = globalThis;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus", "__hasTimers"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasMenus: hasMenus, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus", "__hasTimers", "__hasCounts", "__hasFolders"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -185,6 +185,18 @@
             disableCallIdle(timer) {
                 native.holdTimer(timer, true);
                 return () => native.holdTimer(timer, false);
+            }
+        },
+        ...hasCounts && {
+            hideCount(count) {
+                native.hideCount(count, true);
+                return () => native.hideCount(count, false);
+            }
+        },
+        ...hasFolders && {
+            plainFolderIcons() {
+                native.usePlainFolders(true);
+                return () => native.usePlainFolders(false);
             }
         },
         ...hasMenus && { menus: { addMessageCopy: options => addTo(messageCopies, options) } },

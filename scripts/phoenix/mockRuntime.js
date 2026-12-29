@@ -112,14 +112,14 @@ const runtime = (() => {
             list: () => [...mock.commands.values()]
         },
         disableCallIdle: tweak,
+        hideCount: tweak,
+        plainFolderIcons: () => tweak("folders"),
         menus: { addMessageCopy: options => add(mock.messageCopies, options) },
         ui: {
             addComposerButton: button => add(mock.buttons, button),
             addMessageAccessory: accessory => add(mock.accessories, accessory),
             addMessageAction: action => add(mock.actions, action),
-            toast: text => { mock.toasts.push(text); },
-            hideCount: tweak,
-            plainFolderIcons: () => tweak("folders")
+            toast: text => { mock.toasts.push(text); }
         }
     };
 })();
