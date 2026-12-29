@@ -45,10 +45,13 @@ These work:
 | ClearURLs | None, this runs the same source file |
 | CustomCommands | You send `!name` as a message instead of picking a slash command, and write the commands in the settings window, one `name => message` per line. Text after the name fills in the arguments |
 | DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
+| MessageLatency | A note below the message instead of an icon next to the name. Only messages that arrive while the plugin is on |
+| MessageLinkEmbeds | Only previews messages that arrived while the plugin was on, and never asks Discord for others. Always the same kind of preview, with one image |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
 | NoPendingCount | No option for Nitro offers. Counts change the next time Discord draws them |
 | NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that arrived while Vencord was running, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
+| OnePingPerDM | Turns the repeated messages into silent ones, so they also have the icon for that. The very first time, it starts once you have sent a message, because the loader doesn't know who you are before that |
 | PlainFolderIcon | None. Closed folders look like open ones |
 | SendTimestamps | Only the text shortcut, no date picker |
 | SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
@@ -63,6 +66,7 @@ These add something to copy to the menu you get by right-clicking a message, in 
 | --- | --- |
 | CopyEmojiMarkdown | Copies all custom emojis in a message. Not in the emoji picker |
 | CopyUserURLs | Copies the link of a message's author. Not in the menu of users |
+| ReverseImageSearch | Copies a link to search for the first image in a message, with the search engine from the settings window |
 | ViewIcons | Copies a link to the avatar of a message's author. No server icons or banners |
 | ViewRaw | Copies the raw content or the JSON of a message, but doesn't show it |
 | VoiceDownload | Copies a link to a voice message, to download it in your browser |
@@ -86,11 +90,12 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - The background program or `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
-- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, MessageLogger and the plugins for the menu of messages stop working, and NoReplyMention and Unindent only change what you send.
+- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, the plugins that change messages you get and those for the menu of messages stop working, and NoReplyMention and Unindent only change what you send.
 - The submenu for messages is Discord's own "Message Details", which normally only shows up for messages with emojis. The loader finds the functions that make it by the texts in them, and adds to its list. If anything is different, only the plugins that need it are missing.
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The counts of friend and message requests come from three small functions, which the loader finds by the buttons that use them. It passes 0 to them, like when there are no requests.
 - Folders get a plain icon by changing one jump in memory, which normally depends on whether a folder is open. The loader only changes it if it is exactly as expected, and restores it when you turn the plugin off.
+- Notes and previews below messages are embeds that the loader adds to a message before Phoenix sees it. Phoenix draws them like those of bots.
 - Phoenix can translate messages itself, but only for Discord's staff, with a server of Discord. While Translate is on, the loader shows the menu entry to you too, and gives Phoenix the text from Google in place of that request. Discord's server is never asked, and other things for staff stay hidden.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.

@@ -24,7 +24,7 @@ const { total, failures } = JSON.parse(await runInContext("runScenarios()", cont
 /** Runs the build in the loader's own `host.js`, to see what it does without the parts it can't reach */
 async function testHost() {
     const replies = [];
-    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, ViewRaw: true, SilentMessageToggle: true, Translate: true };
+    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, ViewRaw: true, SilentMessageToggle: true, Translate: true, OnePingPerDM: true };
     const held = {};
     const hidden = {};
     const fetched = [];
@@ -73,6 +73,19 @@ async function testHost() {
     host.__host.translate(6, "hi", "nl");
     await wait();
     deepEqual(translated.at(-1), [6, "hi"]);
+
+    // The loader finds out who you are from the first message you send
+    host.__host.request(7, "POST", "/channels/9/messages", '{"content":"hi","nonce":1234567890123456789}');
+    const receive = (reply, id, extra) => {
+        host.__host.event(reply, "MESSAGE_CREATE", JSON.stringify({ ...message, id, channel_id: "9", ...extra }));
+        return replies.at(-1)[1];
+    };
+    deepEqual([receive(8, "11"), receive(9, "12")], ["send", "send"]);
+    deepEqual(receive(10, "13", { nonce: "1234567890123456789", author: { id: "7", username: "me" } }), "send");
+    deepEqual([receive(11, "14"), receive(12, "15")], ["send", "replace"]);
+    deepEqual(JSON.parse(String(replies.at(-1)?.[2])).d.flags, 4096);
+    host.__host.event(13, "MESSAGE_ACK", '{"channel_id":"9","message_id":"15"}');
+    deepEqual([receive(14, "16"), receive(15, "17")], ["send", "replace"]);
 }
 
 try {

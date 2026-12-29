@@ -54,7 +54,8 @@
         messageCreate: "MESSAGE_CREATE",
         messageUpdate: "MESSAGE_UPDATE",
         messageDelete: "MESSAGE_DELETE",
-        messageDeleteBulk: "MESSAGE_DELETE_BULK"
+        messageDeleteBulk: "MESSAGE_DELETE_BULK",
+        messageAck: "MESSAGE_ACK"
     }).map(([name, type]) => [name, { type, hooks: [] }]));
 
     /** Discord sends a message back with the nonce it was sent with, which shows who the current user is */

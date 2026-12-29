@@ -20,19 +20,41 @@ export interface UiContext {
     currentUserId: string | null;
 }
 
+interface EmbedMedia {
+    url: string;
+    proxy_url?: string;
+    width?: number;
+    height?: number;
+}
+
+export interface PhoenixEmbed {
+    type?: string;
+    color?: number;
+    description?: string;
+    timestamp?: string;
+    author?: { name: string; icon_url?: string; proxy_icon_url?: string; };
+    footer?: { text: string; };
+    image?: EmbedMedia;
+    thumbnail?: EmbedMedia;
+}
+
 export interface PhoenixMessage {
     id: string;
     channel_id: string;
+    channel_type?: number;
     guild_id?: string;
     content: string;
     flags?: number;
     nonce?: string | number;
-    embeds?: unknown[];
-    author: { id: string; username: string; avatar?: string | null; bot?: boolean; };
+    embeds?: PhoenixEmbed[];
+    timestamp?: string;
+    mentions?: { id: string; }[];
+    mention_everyone?: boolean;
+    author: { id: string; username: string; global_name?: string | null; avatar?: string | null; bot?: boolean; };
     webhook_id?: string;
     /** The author's, in servers */
     member?: { roles: string[]; };
-    attachments?: { url: string; }[];
+    attachments?: (EmbedMedia & { content_type?: string; })[];
 }
 
 export interface MessageContext extends UiContext {

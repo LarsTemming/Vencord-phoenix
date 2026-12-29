@@ -4,45 +4,23 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { definePluginSettings } from "@api/Settings";
 import { Devs } from "@utils/constants";
+import { OptionType } from "@utils/types";
 
 import { definePhoenixPlugin, PhoenixMessage } from "../runtime";
+import { getKnownMessage, remembersMessages } from "./knownMessages";
+import { getAvatarUrl, getImage } from "./messageMedia";
 
 // Plugins that add something to copy to the menu of a message
 
-const MAX_MESSAGES = 2000;
 const IS_VOICE_MESSAGE = 1 << 13;
-
-const messages = new Map<string, PhoenixMessage>();
-let users = 0;
-
-/** Messages are only remembered while one of these plugins is on */
-const remembersMessages = {
-    gateway: {
-        messageCreate: {
-            after(message: PhoenixMessage) {
-                messages.set(message.id, message);
-                if (messages.size > MAX_MESSAGES) messages.delete(messages.keys().next().value!);
-            }
-        },
-        messageUpdate: {
-            after(message: PhoenixMessage) {
-                const known = messages.get(message.id);
-                if (known) messages.set(message.id, { ...known, ...message });
-            }
-        }
-    },
-    start() { users++; },
-    stop() {
-        if (--users === 0) messages.clear();
-    }
-};
 
 const addCopy = (label: string, getText: (message: PhoenixMessage) => string | undefined) =>
     phoenix.menus!.addMessageCopy({
         label,
         text(messageId) {
-            const message = messages.get(messageId);
+            const message = getKnownMessage(messageId);
             return message && getText(message);
         }
     });
@@ -73,11 +51,7 @@ export const viewIcons = definePhoenixPlugin({
     authors: [Devs.Ven, Devs.TheKodeToad, Devs.Nuckyz, Devs.nyx],
     ...remembersMessages,
     setup: () => [
-        addCopy("Copy Avatar URL", ({ author: { id, avatar } }) => {
-            if (!avatar) return;
-            const format = avatar.startsWith("a_") ? "gif" : "png";
-            return `https://cdn.discordapp.com/avatars/${id}/${avatar}.${format}?size=4096`;
-        })
+        addCopy("Copy Avatar URL", ({ author }) => getAvatarUrl(author, 4096))
     ]
 });
 
@@ -103,5 +77,35 @@ export const voiceDownload = definePhoenixPlugin({
         addCopy("Copy Voice Message URL", ({ flags, attachments }) =>
             (flags ?? 0) & IS_VOICE_MESSAGE ? attachments?.[0]?.url : undefined
         )
+    ]
+});
+
+const imageSearchSettings = definePluginSettings({
+    engine: {
+        type: OptionType.SELECT,
+        description: "Search engine",
+        options: [
+            { label: "Google", value: "https://lens.google.com/uploadbyurl?url=", default: true },
+            { label: "Yandex", value: "https://yandex.com/images/search?rpt=imageview&url=" },
+            { label: "SauceNAO", value: "https://saucenao.com/search.php?url=" },
+            { label: "IQDB", value: "https://iqdb.org/?url=" },
+            { label: "Bing", value: "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:" },
+            { label: "TinEye", value: "https://www.tineye.com/search?url=" },
+            { label: "ImgOps", value: "https://imgops.com/start?url=" }
+        ]
+    }
+});
+
+export const reverseImageSearch = definePhoenixPlugin({
+    name: "ReverseImageSearch",
+    description: "Adds a 'Copy Image Search URL' option to Vencord in the menu of messages with an image that arrived while Discord was open. Open it in a browser to search",
+    authors: [Devs.Ven, Devs.Nuckyz],
+    settings: imageSearchSettings,
+    ...remembersMessages,
+    setup: () => [
+        addCopy("Copy Image Search URL", message => {
+            const image = getImage(message);
+            return image && imageSearchSettings.store.engine + encodeURIComponent(image.url);
+        })
     ]
 });

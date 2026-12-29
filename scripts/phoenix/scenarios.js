@@ -313,6 +313,145 @@ const scenarios = (() => {
             equal([copies("29"), copies("30")], [{ "Copy Voice Message URL": attachments[0].url }, {}]);
         }),
 
+        "ReverseImageSearch copies a link": withPlugin("ReverseImageSearch", () => {
+            const url = "https://cdn.discordapp.com/attachments/1/2/a.png?ex=1&is=2";
+            const search = id => copies(id)["Copy Image Search URL"];
+            mock.event("messageCreate", message("50", "", { attachments: [{ url: "https://x.com/a.txt", content_type: "text/plain" }, { url, content_type: "image/png" }] }));
+            mock.event("messageCreate", message("51", "", { embeds: [{ type: "rich" }, { type: "image", thumbnail: { url } }] }));
+            mock.event("messageCreate", message("52", "hi", { embeds: [] }));
+            const google = `https://lens.google.com/uploadbyurl?url=${encodeURIComponent(url)}`;
+            equal(["50", "51", "52"].map(search), [google, google, undefined]);
+
+            mock.set("ReverseImageSearch", "engine", "https://www.tineye.com/search?url=");
+            equal(search("50"), `https://www.tineye.com/search?url=${encodeURIComponent(url)}`);
+        }),
+
+        "MessageLatency shows how late messages are": withPlugin("MessageLatency", () => {
+            const DAY = 24 * 60 * 60 * 1000;
+            const sent = 40n * BigInt(DAY);
+            const snowflake = time => String(time << 22n);
+            const show = (delay, extra) => {
+                const id = snowflake(sent + BigInt(delay));
+                return mock.event("messageCreate", message(id, "hi", { nonce: snowflake(sent), embeds: [], ...extra })).embeds.map(({ footer }) => footer.text);
+            };
+            equal([1000, 5000, 61_000, 2 * 60 * 60 * 1000 + 3000].map(delay => show(delay)), [
+                [],
+                ["This message was sent with a delay of 5 seconds"],
+                ["This message was sent with a delay of 1 minute and 1 second"],
+                ["This message was sent with a delay of 2 hours and 3 seconds"]
+            ]);
+            equal(show(-5000), ["This user's clock is 5 seconds ahead"]);
+            equal(show(-1471228928), ["This user is probably on an old Discord app for Android"]);
+
+            // Not a time, a bot, and no nonce
+            const bot = { id: "6", username: "bot", bot: true };
+            equal([show(3 * DAY), show(5000, { nonce: "abc" }), show(5000, { author: bot }), show(5000, { nonce: undefined })], [[], [], [], []]);
+
+            // It stays when Discord adds a link preview, and other changes don't touch the embeds
+            const id = snowflake(sent + 5000n);
+            show(5000);
+            const update = extra => mock.event("messageUpdate", { id, channel_id: "1", ...extra });
+            equal(update({ embeds: [{ type: "link" }] }).embeds.map(({ type }) => type), ["link", "rich"]);
+            equal(update({ content: "hi" }), { id, channel_id: "1", content: "hi" });
+
+            mock.set("MessageLatency", "showMillis", true);
+            equal(show(2500), ["This message was sent with a delay of 2 seconds and 500 milliseconds"]);
+            mock.set("MessageLatency", "showMillis", false);
+            const own = { author: { id: "99", username: "me" } };
+            equal(show(5000, own).length, 1);
+            mock.set("MessageLatency", "ignoreSelf", true);
+            equal(show(5000, own), []);
+            mock.set("MessageLatency", "ignoreSelf", false);
+        }),
+
+        "MessageLinkEmbeds previews messages it has seen": withPlugin("MessageLinkEmbeds", () => {
+            const channel_id = "20000000000000001";
+            const guild_id = "10000000000000001";
+            const id = "30000000000000001";
+            const link = (message, server = guild_id) => `https://discord.com/channels/${server}/${channel_id}/${message}`;
+            const previews = (content, extra) => mock.event("messageCreate", message("60", content, { embeds: [], ...extra })).embeds;
+
+            mock.event("messageCreate", message(id, "the original", { channel_id, guild_id, timestamp: "2026-12-29T12:00:00Z", author: { id: "5", username: "someone", global_name: "Some One", avatar: "abc" } }));
+            const icon = "https://cdn.discordapp.com/avatars/5/abc.png?size=128";
+            const preview = {
+                type: "rich",
+                author: { name: "Some One", icon_url: icon, proxy_icon_url: icon },
+                description: `the original\n-# <#${channel_id}>`,
+                timestamp: "2026-12-29T12:00:00Z"
+            };
+            equal(previews(`look ${link(id)} and ${link(id)}`), [preview]);
+            // Not the message it says, unknown, and hidden with <>
+            equal([previews(link(id).replace(channel_id, guild_id)), previews(link("30000000000000009")), previews(`<${link(id)}>`)], [[], [], []]);
+
+            // Follows changes to both messages
+            mock.event("messageUpdate", { id, channel_id, content: "changed" });
+            previews(link(id));
+            const update = extra => mock.event("messageUpdate", { id: "60", channel_id: "1", embeds: [{ type: "link" }], ...extra }).embeds;
+            equal(update({}).map(({ description }) => description), [undefined, `changed\n-# <#${channel_id}>`]);
+            equal(update(message("60", "no link anymore")), [{ type: "link" }]);
+
+            const url = "https://cdn.discordapp.com/attachments/1/2/a.png";
+            mock.event("messageCreate", message("30000000000000002", "", { channel_id, attachments: [{ url, content_type: "image/png", width: 5, height: 6 }] }));
+            equal(previews(link("30000000000000002", "@me")), [{ type: "rich", author: { name: "someone" }, description: "[no content, 1 attachment]", image: { url, width: 5, height: 6 } }]);
+
+            mock.set("MessageLinkEmbeds", "listMode", "whitelist");
+            equal(previews(link(id)), []);
+            mock.set("MessageLinkEmbeds", "idList", `7, ${guild_id}`);
+            equal(previews(link(id)).length, 1);
+            mock.set("MessageLinkEmbeds", "listMode", "blacklist");
+            equal(previews(link(id)), []);
+            mock.set("MessageLinkEmbeds", "idList", "");
+
+            mock.event("messageDelete", { id, channel_id });
+            equal(previews(link(id)), []);
+        }),
+
+        "added embeds are not logged as an edit": withPlugin("MessageLogger", async () => {
+            await withPlugin("MessageLatency", () => {
+                const received = message("167772160000", "hi", { nonce: "10000000000000000", embeds: [] });
+                mock.event("messageCreate", received);
+                mock.event("messageUpdate", { ...received, nonce: undefined, embeds: [{ type: "link" }] });
+                equal(copies("167772160000"), {});
+            })();
+        }),
+
+        "OnePingPerDM silences until you read": withPlugin("OnePingPerDM", async () => {
+            const SILENT = 1 << 12;
+            let last = 10000000000000000n;
+            const receive = extra => mock.event("messageCreate", message(String(++last), "hi", { channel_type: 1, ...extra }));
+            const isSilent = extra => ((receive(extra).flags ?? 0) & SILENT) !== 0;
+
+            equal([isSilent(), isSilent(), isSilent({ channel_id: "2" }), isSilent({ channel_id: "2" })], [false, true, false, true]);
+            equal(receive({ flags: 4 }).flags, 4 | SILENT);
+            equal([isSilent({ guild_id: "3", channel_id: "3" }), isSilent({ guild_id: "3", channel_id: "3" })], [false, false]);
+
+            // Reading an older message is not enough
+            const ack = id => mock.request("POST", `/channels/1/messages/${id}/ack`, "{}");
+            equal([isSilent(), isSilent()], [true, true]);
+            await ack(last - 1n);
+            equal(isSilent(), true);
+            await ack(last);
+            equal([isSilent(), isSilent()], [false, true]);
+            await mock.request("POST", "/read-states/ack-bulk", `{"read_states":[{"channel_id":"1","message_id":${last}}]}`);
+            equal([isSilent(), isSilent()], [false, true]);
+            mock.event("messageAck", { channel_id: "1", message_id: String(last) });
+            equal([isSilent(), isSilent()], [false, true]);
+            // Your own message means that you have read the others
+            equal([isSilent({ author: { id: "99", username: "me" } }), isSilent(), isSilent()], [false, false, true]);
+
+            const mentions = [{ id: "99" }];
+            equal([isSilent({ mentions }), isSilent({ mention_everyone: true })], [true, true]);
+            mock.set("OnePingPerDM", "allowMentions", true);
+            mock.set("OnePingPerDM", "allowEveryone", true);
+            equal([isSilent({ mentions }), isSilent({ mention_everyone: true }), isSilent({ mentions: [{ id: "5" }] })], [false, false, true]);
+            mock.set("OnePingPerDM", "allowMentions", false);
+            mock.set("OnePingPerDM", "allowEveryone", false);
+
+            mock.set("OnePingPerDM", "channelToAffect", "group_dm");
+            equal([isSilent(), isSilent({ channel_type: 3 })], [false, true]);
+            mock.set("OnePingPerDM", "channelToAffect", "both_dms");
+        }),
+
         async "every plugin cleans up after itself"() {
             const plugins = Object.keys(mock.schema).filter(key => !key.includes("_"));
             for (const plugin of plugins) mock.toggle(plugin, true);

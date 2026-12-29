@@ -13,10 +13,13 @@ import { initPlugins } from "./pluginManager";
 import anonymiseFileNames from "./plugins/anonymiseFileNames";
 import { disableCallIdle, noPendingCount, plainFolderIcon } from "./plugins/clientTweaks";
 import customCommands from "./plugins/customCommands";
+import messageLatency from "./plugins/messageLatency";
+import messageLinkEmbeds from "./plugins/messageLinkEmbeds";
 import messageLogger from "./plugins/messageLogger";
-import { copyEmojiMarkdown, copyUserURLs, viewIcons, viewRaw, voiceDownload } from "./plugins/messageMenu";
+import { copyEmojiMarkdown, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload } from "./plugins/messageMenu";
 import noReplyMention from "./plugins/noReplyMention";
 import noTrack from "./plugins/noTrack";
+import onePingPerDM from "./plugins/onePingPerDM";
 import sendTimestamps from "./plugins/sendTimestamps";
 import silentMessageToggle from "./plugins/silentMessageToggle";
 import silentTyping from "./plugins/silentTyping";
@@ -28,10 +31,10 @@ import unsuppressEmbeds from "./plugins/unsuppressEmbeds";
 // These only need to see the requests that Phoenix sends
 const requestPlugins = [anonymiseFileNames, clearURLs, customCommands, noReplyMention, noTrack, sendTimestamps, silentMessageToggle, silentTyping, textReplace, unindent];
 
-// Also shows deleted messages without access to the interface, by changing the events Phoenix gets
-const eventPlugins = [messageLogger];
+// These change the events that Phoenix gets, which also works without access to the interface
+const eventPlugins = [messageLatency, messageLinkEmbeds, messageLogger, onePingPerDM];
 
-const menuPlugins = [copyEmojiMarkdown, copyUserURLs, viewIcons, viewRaw, voiceDownload];
+const menuPlugins = [copyEmojiMarkdown, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload];
 
 const commandPlugins = [friendInvites];
 
