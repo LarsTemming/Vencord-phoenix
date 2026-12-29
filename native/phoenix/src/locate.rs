@@ -295,41 +295,57 @@ impl Program {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, path::PathBuf};
+    use std::{
+        env, fs,
+        path::{Path, PathBuf},
+        thread,
+        time::Instant,
+    };
 
-    use crate::{events, history, hover_bar, page, requests, timers, translate, tweaks};
+    use crate::{find, found::Known};
+
+    fn check(program: &Path) {
+        // Stands in for the library
+        let library = env::current_exe().unwrap();
+        let search = || {
+            let start = Instant::now();
+            let known = Known::read(program, &library);
+            let found = find(program, &known);
+            (found, known.save(), start.elapsed())
+        };
+        let (found, count, time) = search();
+        println!("{} in {time:?}: {found:x?}", program.display());
+        // The next time, it knows everything
+        let (again, new, time) = search();
+        println!("again in {time:?}");
+        assert_eq!((count, new, format!("{again:?}")), (9, 0, format!("{found:?}")));
+
+        assert_eq!(found.requests.unwrap().len(), 2);
+        found.events.unwrap();
+        found.history.unwrap();
+        assert!(found.bar.unwrap().list_buttons.is_some());
+        found.page.unwrap();
+        found.timers.unwrap();
+        found.counts.unwrap();
+        found.folders.unwrap();
+        found.translator.unwrap();
+    }
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
     fn supports_installed_versions() {
-        for (folder, program) in [("Discord", "Discord.exe"), ("DiscordCanary", "DiscordCanary.exe")] {
-            let root = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join(folder);
-            for build in fs::read_dir(root).into_iter().flatten().flatten() {
-                let path = build.path().join(program);
-                if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
-                    let requests = requests::find(&path);
-                    let events = events::find(&path);
-                    let history = history::find(&path);
-                    let bar = hover_bar::find(&path);
-                    let page = page::find(&path);
-                    let timers = timers::find(&path);
-                    let (counts, folders) = (tweaks::find_counts(&path), tweaks::find_folders(&path));
-                    let translator = translate::find(&path);
-                    println!("{}: requests {requests:x?}, events {events:x?}, history {history:x?}", path.display());
-                    println!(
-                        "{bar:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}\n{translator:x?}"
-                    );
-                    assert_eq!(requests.unwrap().len(), 2);
-                    events.unwrap();
-                    history.unwrap();
-                    assert!(bar.unwrap().list_buttons.is_some());
-                    page.unwrap();
-                    timers.unwrap();
-                    counts.unwrap();
-                    folders.unwrap();
-                    translator.unwrap();
+        // Other tests change the file with what was found
+        let _alone = crate::found::tests::alone();
+        thread::scope(|scope| {
+            for (folder, program) in [("Discord", "Discord.exe"), ("DiscordCanary", "DiscordCanary.exe")] {
+                let root = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap()).join(folder);
+                for build in fs::read_dir(root).into_iter().flatten().flatten() {
+                    let path = build.path().join(program);
+                    if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
+                        scope.spawn(move || check(&path));
+                    }
                 }
             }
-        }
+        });
     }
 }

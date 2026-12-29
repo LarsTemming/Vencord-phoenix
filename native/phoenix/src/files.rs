@@ -29,11 +29,11 @@ pub fn log(level: &str, text: &str) {
     }
 }
 
-/// Where this library and the other files of Vencord are.
-pub fn folder(library: HMODULE) -> PathBuf {
+/// Where this library is. The other files of Vencord are in the same folder.
+pub fn path(library: HMODULE) -> PathBuf {
     let mut buffer = [0u16; 1024];
     let length = unsafe { GetModuleFileNameW(library, buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
-    PathBuf::from(String::from_utf16_lossy(&buffer[..length])).with_file_name("")
+    PathBuf::from(String::from_utf16_lossy(&buffer[..length]))
 }
 
 pub fn read_bundle(folder: &Path) -> Result<String, String> {

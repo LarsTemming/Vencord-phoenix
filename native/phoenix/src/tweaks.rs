@@ -17,6 +17,7 @@ use std::{
 
 use iced_x86::Mnemonic;
 use memchr::memmem;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     locate::{Image, Program, call, calls, function, only},
@@ -36,7 +37,7 @@ static COUNT_ALL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static COUNT_FRIENDS: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Offsets from the start of the loaded program.
-#[derive(Debug)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Counts {
     /// For friends and for message requests
     buttons: [usize; 2],

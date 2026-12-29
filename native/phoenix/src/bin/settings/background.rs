@@ -45,6 +45,8 @@ use crate::{
 const CLASS: &str = "VencordPhoenixBackground";
 const FOLDERS: [&str; 3] = ["Discord", "DiscordPTB", "DiscordCanary"];
 const CLICKED: u32 = WM_APP + 1;
+/// In milliseconds. Plugins miss what happens in Discord before Vencord is there
+const CHECK_INTERVAL: u32 = 200;
 
 /// Processes that need nothing anymore, and whether a thread watches Vencord in them
 static KNOWN: Mutex<BTreeMap<u32, bool>> = Mutex::new(BTreeMap::new());
@@ -229,7 +231,7 @@ pub fn run(can_notify: bool) -> Result<(), String> {
         }
         add_icon(window);
         check(window);
-        SetTimer(window, 1, 1000, None);
+        SetTimer(window, 1, CHECK_INTERVAL, None);
 
         let mut message = std::mem::zeroed();
         while GetMessageW(&mut message, none, 0, 0) > 0 {

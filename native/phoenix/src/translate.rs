@@ -26,6 +26,7 @@ use std::{
 
 use iced_x86::{Mnemonic, OpKind, Register};
 use memchr::memmem;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     engine, files,
@@ -43,7 +44,7 @@ thread_local! {
 }
 
 /// Where things are in the version of Phoenix that is running.
-#[derive(Debug)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Translator {
     /// `Future::poll` of the task that translates a message
     run_task: usize,
@@ -58,7 +59,7 @@ pub struct Translator {
 }
 
 /// Functions to start and revert a translation, as offsets or as something to call
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 struct Actions<Session, GetHandle = Session, GetState = Session, Run = Session> {
     /// Finds what belongs to the account that a window is for
     session: Session,

@@ -93,6 +93,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 
 - The background program or `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
+- Searching a version of Discord takes a few seconds, and plugins miss what happens in that time. The loader keeps what it found in `found.json`, next to the settings, so this only happens after an update of Discord or Vencord. That file is deleted if Discord crashes or freezes.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, the plugins that change messages you get and those that copy something of a message stop working, and NoReplyMention and Unindent only change what you send.
 - Older messages are downloaded by Phoenix. One function reads all answers of Discord's API, and the loader finds it by its source file and how it returns an answer. It only looks at answers that are a list of messages. Without it, plugins only know messages that arrive while they are on.

@@ -27,6 +27,7 @@ use std::{
 
 use iced_x86::{Instruction, Mnemonic, OpKind, Register};
 use memchr::memmem;
+use serde::{Deserialize, Serialize};
 use windows_sys::Win32::{
     Foundation::GlobalFree,
     System::{
@@ -121,7 +122,7 @@ static UPDATES: [AtomicPtr<c_void>; 2] = [const { AtomicPtr::new(std::ptr::null_
 static SHOW_ALL: AtomicBool = AtomicBool::new(false);
 
 /// What a click on a button becomes
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 struct Click {
     /// Which list of messages it is in, and which one in there
     tag: usize,
@@ -129,7 +130,7 @@ struct Click {
 }
 
 /// Where things are in the version of Phoenix that is running.
-#[derive(Debug)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct HoverBar {
     /// Makes the state of a bar from a message
     make_state: usize,
@@ -149,6 +150,7 @@ pub struct HoverBar {
     icons: Icons,
 }
 
+#[derive(Deserialize, Serialize)]
 struct Icons {
     numbers: HashMap<String, u16>,
     /// The icon of "More", in case Phoenix doesn't have the wanted one

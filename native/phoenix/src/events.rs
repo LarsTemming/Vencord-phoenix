@@ -14,7 +14,7 @@ use std::{
     path::Path,
     sync::{
         LazyLock, Mutex, Once, RwLock,
-        atomic::{AtomicPtr, Ordering},
+        atomic::{AtomicPtr, AtomicUsize, Ordering},
     },
 };
 
@@ -100,6 +100,12 @@ unsafe fn inspect(output: *mut Output) -> Option<()> {
         };
         files::log("info", &format!("[Loader] Events from Discord reach Vencord as {format}"));
     });
+
+    // The event with everything about the account comes right after connecting. Useful to know if a plugin misses it
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    if COUNT.fetch_add(1, Ordering::Relaxed) < 5 && memmem::find(&bytes[..bytes.len().min(128)], b"READY").is_some() {
+        files::log("info", "[Loader] Vencord was in time for Discord's first event");
+    }
 
     if !is_wanted(bytes) {
         return None;

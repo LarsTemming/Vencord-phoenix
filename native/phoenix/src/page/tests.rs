@@ -338,6 +338,7 @@ const PLUGINS: &str = r#"[
 
 #[test]
 fn adds_a_page() {
+    let _alone = crate::found::tests::alone();
     let folder = &*DATA_DIR;
     assert!(folder.starts_with(env::temp_dir()));
     fs::write(folder.join("plugins.json"), PLUGINS).unwrap();
@@ -447,4 +448,6 @@ fn adds_a_page() {
     assert_eq!(titles().len(), 5);
     // Other tests can still be using the log
     let _ = fs::remove_dir_all(folder);
+    // Other tests use it too
+    fs::create_dir_all(folder).unwrap();
 }

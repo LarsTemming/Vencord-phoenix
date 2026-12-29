@@ -8,6 +8,9 @@
 
 use std::{env, fs, io, path::PathBuf, sync::LazyLock, time::SystemTime};
 
+/// Where the loader keeps what it found in Discord, see `found.rs`.
+pub const FOUND: &str = "found.json";
+
 /// Holds the settings and the log.
 pub static DATA_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
     // Tests must never change the settings of whoever runs them

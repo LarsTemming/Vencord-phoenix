@@ -111,6 +111,10 @@ async function testBackground() {
         check(stdout.trim(), "Vencord is running");
         const log = readFileSync(join(env.VENCORD_USER_DATA_DIR, "vencord.log"), "utf-8");
         check(log.match(/Ready/g)?.length, 1);
+        // It doesn't search a version of Discord that it knows
+        const searches = () => /after searching/.test(readFileSync(join(env.VENCORD_USER_DATA_DIR, "vencord.log"), "utf-8"));
+        const found = join(env.VENCORD_USER_DATA_DIR, "found.json");
+        check([searches(), Object.keys(JSON.parse(readFileSync(found, "utf-8"))).length], [false, 1]);
 
         // After a freeze or crash, Discord starts without Vencord until the pause ends
         for (const program of programs) program.kill();
@@ -148,6 +152,7 @@ async function testBackground() {
         check(await waitFor(() => existsSync(pause), 5), true);
         check(readFileSync(pause, "utf-8"), "Discord stopped responding while Vencord was loaded.");
         check(readFileSync(join(env.VENCORD_USER_DATA_DIR, "vencord-problem.log"), "utf-8").includes("Ready"), true);
+        check(existsSync(found), false);
 
         const later = await start();
         check(await later.isLoaded(4), false);

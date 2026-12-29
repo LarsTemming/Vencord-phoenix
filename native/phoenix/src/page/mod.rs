@@ -30,8 +30,7 @@ use std::{
 use minhook::MinHook;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
-use self::find::Found;
-pub use self::find::find;
+pub use self::find::{Found, find};
 use crate::{
     files,
     memory::{RawVec, allocate, free, grow, is_block},

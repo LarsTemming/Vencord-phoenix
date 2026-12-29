@@ -14,6 +14,7 @@ mod codec;
 mod engine;
 mod events;
 mod files;
+mod found;
 mod history;
 mod hover_bar;
 mod locate;
@@ -27,16 +28,23 @@ mod timers;
 mod translate;
 mod tweaks;
 
-use std::{sync::Once, thread};
+use std::{
+    path::Path,
+    sync::Once,
+    thread::{self, ScopedJoinHandle},
+};
 
 use windows_sys::Win32::{
-    Foundation::{HMODULE, LPARAM, LRESULT, WPARAM},
+    Foundation::{FILETIME, HMODULE, LPARAM, LRESULT, WPARAM},
     System::{
         LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN, GetModuleHandleExW},
-        Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent},
+        SystemInformation::GetSystemTimeAsFileTime,
+        Threading::{EVENT_MODIFY_STATE, GetCurrentProcess, GetProcessTimes, OpenEventW, SetEvent},
     },
     UI::WindowsAndMessaging::CallNextHookEx,
 };
+
+use found::Known;
 
 /// The launcher registers this as a window hook on Phoenix's main thread, which makes Windows load this library there.
 #[unsafe(no_mangle)]
@@ -56,31 +64,68 @@ pub extern "system" fn vencord_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
 }
 
+/// For how many seconds this program has been running.
+fn age() -> f64 {
+    let mut times = [FILETIME::default(); 5];
+    let [created, exited, kernel, user, now] = &mut times;
+    unsafe {
+        GetProcessTimes(GetCurrentProcess(), created, exited, kernel, user);
+        GetSystemTimeAsFileTime(now);
+    }
+    // In steps of 100 nanoseconds
+    let [created, .., now] = times.map(|time| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime));
+    now.saturating_sub(created) as f64 / 1e7
+}
+
+/// Where everything is in the program, as offsets.
+#[derive(Debug)]
+struct Found {
+    requests: Result<Vec<usize>, String>,
+    events: Result<usize, String>,
+    history: Result<usize, String>,
+    bar: Result<hover_bar::HoverBar, String>,
+    timers: Result<timers::Timers, String>,
+    counts: Result<tweaks::Counts, String>,
+    folders: Result<usize, String>,
+    translator: Result<translate::Translator, String>,
+    page: Result<page::Found, String>,
+}
+
+fn find(program: &Path, known: &Known) -> Found {
+    fn join<T>(search: ScopedJoinHandle<Result<T, String>>) -> Result<T, String> {
+        search.join().unwrap_or_else(|_| Err("the search failed".into()))
+    }
+
+    thread::scope(|scope| {
+        let requests = scope.spawn(|| known.get("requests", || requests::find(program)));
+        let events = scope.spawn(|| known.get("events", || events::find(program)));
+        let history = scope.spawn(|| known.get("history", || history::find(program)));
+        let bar = scope.spawn(|| known.get("buttons", || hover_bar::find(program)));
+        let timers = scope.spawn(|| known.get("timers", || timers::find(program)));
+        let counts = scope.spawn(|| known.get("counts", || tweaks::find_counts(program)));
+        let folders = scope.spawn(|| known.get("folders", || tweaks::find_folders(program)));
+        let translator = scope.spawn(|| known.get("translator", || translate::find(program)));
+        let page = scope.spawn(|| known.get("page", || page::find(program)));
+        Found {
+            requests: join(requests),
+            events: join(events),
+            history: join(history),
+            bar: join(bar),
+            timers: join(timers),
+            counts: join(counts),
+            folders: join(folders),
+            translator: join(translator),
+            page: join(page),
+        }
+    })
+}
+
 fn load(library: HMODULE) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
-    let folder = files::folder(library);
-    let (requests, events, history, bar, timers, counts, folders, translator, page) = thread::scope(|scope| {
-        let events = scope.spawn(|| events::find(&program));
-        let history = scope.spawn(|| history::find(&program));
-        let bar = scope.spawn(|| hover_bar::find(&program));
-        let timers = scope.spawn(|| timers::find(&program));
-        let counts = scope.spawn(|| tweaks::find_counts(&program));
-        let folders = scope.spawn(|| tweaks::find_folders(&program));
-        let translator = scope.spawn(|| translate::find(&program));
-        let page = scope.spawn(|| page::find(&program));
-        let requests = requests::find(&program);
-        (
-            requests,
-            events.join().unwrap_or_else(|_| Err("the search failed".into())),
-            history.join().unwrap_or_else(|_| Err("the search failed".into())),
-            bar.join().unwrap_or_else(|_| Err("the search failed".into())),
-            timers.join().unwrap_or_else(|_| Err("the search failed".into())),
-            counts.join().unwrap_or_else(|_| Err("the search failed".into())),
-            folders.join().unwrap_or_else(|_| Err("the search failed".into())),
-            translator.join().unwrap_or_else(|_| Err("the search failed".into())),
-            page.join().unwrap_or_else(|_| Err("the search failed".into())),
-        )
-    });
+    let path = files::path(library);
+    let folder = path.with_file_name("");
+    let known = Known::read(&program, &path);
+    let Found { requests, events, history, bar, timers, counts, folders, translator, page } = find(&program, &known);
 
     let features = engine::Features {
         events: events.is_ok(),
@@ -117,6 +162,11 @@ fn load(library: HMODULE) -> Result<(), String> {
         Err(error) => files::log("warn", &format!("[Loader] Vencord is not in Discord's settings: {error}")),
     }
     files::log("info", &format!("[Loader] Ready, hooked {hooked}"));
+    let searched = match known.save() {
+        0 => String::new(),
+        count => format!(", after searching this version of Discord for {count} things"),
+    };
+    files::log("info", &format!("[Loader] This was {:.1} seconds after Discord started{searched}", age()));
     Ok(())
 }
 

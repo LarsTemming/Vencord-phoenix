@@ -16,7 +16,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{EnumThreadWindows, IsHungAppWindow},
 };
 
-use crate::shared::{DATA_DIR, read, save};
+use crate::shared::{DATA_DIR, FOUND, read, save};
 
 /// Has the reason in it, and only exists during a pause
 const FILE: &str = "paused.txt";
@@ -29,6 +29,8 @@ pub fn start(reason: &str) {
     let _ = save(FILE, reason);
     // The next start of Vencord begins a new log
     let _ = fs::copy(DATA_DIR.join("vencord.log"), DATA_DIR.join("vencord-problem.log"));
+    // In case that was the problem
+    let _ = fs::remove_file(DATA_DIR.join(FOUND));
 }
 
 pub fn end() -> Result<(), String> {

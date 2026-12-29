@@ -14,12 +14,13 @@ use std::{
 
 use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 use memchr::memmem;
+use serde::{Deserialize, Serialize};
 
 use super::{DEVELOPER, OPENED_VIEW, PAGE};
 use crate::locate::{Image, Program, call, decode, function, loaded};
 
 /// Offsets from the start of the loaded program.
-#[derive(Debug)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Found {
     /// `fn(out, page) -> out`, the name of a page
     pub label: usize,
