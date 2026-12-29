@@ -14,6 +14,7 @@ mod codec;
 mod engine;
 mod events;
 mod files;
+mod history;
 mod hover_bar;
 mod locate;
 mod memory;
@@ -58,8 +59,9 @@ pub extern "system" fn vencord_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -
 fn load(library: HMODULE) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let folder = files::folder(library);
-    let (requests, events, bar, timers, counts, folders, translator, page) = thread::scope(|scope| {
+    let (requests, events, history, bar, timers, counts, folders, translator, page) = thread::scope(|scope| {
         let events = scope.spawn(|| events::find(&program));
+        let history = scope.spawn(|| history::find(&program));
         let bar = scope.spawn(|| hover_bar::find(&program));
         let timers = scope.spawn(|| timers::find(&program));
         let counts = scope.spawn(|| tweaks::find_counts(&program));
@@ -70,6 +72,7 @@ fn load(library: HMODULE) -> Result<(), String> {
         (
             requests,
             events.join().unwrap_or_else(|_| Err("the search failed".into())),
+            history.join().unwrap_or_else(|_| Err("the search failed".into())),
             bar.join().unwrap_or_else(|_| Err("the search failed".into())),
             timers.join().unwrap_or_else(|_| Err("the search failed".into())),
             counts.join().unwrap_or_else(|_| Err("the search failed".into())),
@@ -81,6 +84,7 @@ fn load(library: HMODULE) -> Result<(), String> {
 
     let features = engine::Features {
         events: events.is_ok(),
+        history: history.is_ok(),
         buttons: bar.is_ok(),
         shift_buttons: bar.as_ref().is_ok_and(|bar| bar.list_buttons.is_some()),
         timers: timers.is_ok(),
@@ -95,6 +99,7 @@ fn load(library: HMODULE) -> Result<(), String> {
     // Most plugins still work without these
     let others = [
         ("events", events.and_then(events::install)),
+        ("message history", history.and_then(history::install)),
         ("message buttons", bar.and_then(hover_bar::install)),
         ("timers", timers.and_then(timers::install)),
         ("counts", counts.and_then(tweaks::install_counts)),

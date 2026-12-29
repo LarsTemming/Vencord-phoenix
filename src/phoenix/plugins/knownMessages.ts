@@ -4,23 +4,30 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import type { PhoenixMessage } from "../runtime";
+import type { LoadedMessages, PhoenixMessage } from "../runtime";
 
 const MAX_MESSAGES = 2000;
 
 const messages = new Map<string, PhoenixMessage>();
 let users = 0;
 
-/** The last version of a message that arrived while a plugin with `remembersMessages` was on */
+function remember(message: PhoenixMessage) {
+    // Puts it last, so that it isn't forgotten first
+    messages.delete(message.id);
+    messages.set(message.id, message);
+    if (messages.size > MAX_MESSAGES) messages.delete(messages.keys().next().value!);
+}
+
+/** The last version of a message that arrived or was downloaded while a plugin with `remembersMessages` was on */
 export const getKnownMessage = (id: string) => messages.get(id);
 
 /** Messages are only remembered while a plugin that has this is on */
 export const remembersMessages = {
     gateway: {
-        messageCreate: {
-            after(message: PhoenixMessage) {
-                messages.set(message.id, message);
-                if (messages.size > MAX_MESSAGES) messages.delete(messages.keys().next().value!);
+        messageCreate: { after: remember },
+        messagesLoaded: {
+            after(loaded: LoadedMessages) {
+                for (const message of loaded.messages) remember(message);
             }
         },
         messageUpdate: {

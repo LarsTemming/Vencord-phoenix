@@ -47,11 +47,11 @@ These work:
 | CustomRPC | One activity instead of several profiles, without a preview. It needs an application ID, can't be a stream, and has no times of your own choice |
 | DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
 | MessageLatency | A note below the message instead of an icon next to the name. Only messages that arrive while the plugin is on |
-| MessageLinkEmbeds | Only previews messages that arrived while the plugin was on, and never asks Discord for others. Always the same kind of preview, with one image |
+| MessageLinkEmbeds | Only previews messages that Phoenix has loaded while the plugin was on, and never asks Discord for others. Always the same kind of preview, with one image |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
 | MusicRichPresence | Last.fm only works with an API key, and there are no other ListenBrainz servers. It can't hide when you have another activity or Spotify is open |
 | NoPendingCount | No option for Nitro offers. Counts change the next time Discord draws them |
-| NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that arrived while Vencord was running, and holding shift does nothing |
+| NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that Phoenix has loaded while Vencord was running, and the one with roles only to new ones. Holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
 | OnePingPerDM | Turns the repeated messages into silent ones, so they also have the icon for that. The very first time, it starts once you have sent a message, because the loader doesn't know who you are before that |
 | PlainFolderIcon | None. Closed folders look like open ones |
@@ -61,7 +61,7 @@ These work:
 | SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
 | Translate | Only messages you receive or sent, not what you are typing. Uses Google Translate, without DeepL or Kagi, and always detects the language. The translation replaces the message until you click on **Revert Translation**, which the button **Translate** turns into. Discord's notice names its own language, also if you picked another one |
-| Unindent | Messages from the history keep their indentation, only new ones are changed |
+| Unindent | Messages that were already loaded when you turn it on keep their indentation |
 
 These add a button that copies something to the bar you get by hovering over a message, before Discord's **More**:
 
@@ -75,12 +75,12 @@ These add a button that copies something to the bar you get by hovering over a m
 | ViewRaw | Copies the raw content or the JSON of a message, but doesn't show it |
 | VoiceDownload | Copies a link to a voice message, to download it in your browser |
 
-They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get these buttons. They aren't there while you hold shift either, because Discord then shows more of its own. With ShowAllMessageButtons on, they always are.
+They only know messages that Phoenix has loaded while the plugin was on, up to 2000. Other messages don't get these buttons. They aren't there while you hold shift either, because Discord then shows more of its own. With ShowAllMessageButtons on, they always are.
 
 MessageLogger works by turning deletes into edits before Phoenix sees them, so it has some limits:
 
-- It only knows messages that arrived while Vencord was running, up to 5000. Messages from the history are deleted as usual.
-- The log is gone once Phoenix loads the channel from Discord again.
+- It only knows messages that Phoenix has loaded while the plugin was on, up to 5000. Others are deleted as usual.
+- Deleted messages are gone once Phoenix loads the channel from Discord again. Edited ones keep their old text.
 - Messages that are deleted in bulk, for example by a moderation bot, are not kept.
 - Your own messages don't show their edit history. The button **Copy Edit History** has it when you hover over them.
 
@@ -95,6 +95,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, the plugins that change messages you get and those that copy something of a message stop working, and NoReplyMention and Unindent only change what you send.
+- Older messages are downloaded by Phoenix. One function reads all answers of Discord's API, and the loader finds it by its source file and how it returns an answer. It only looks at answers that are a list of messages. Without it, plugins only know messages that arrive while they are on.
 - The bar for a message is made by one function per button. The loader finds the one for "More" by its name, and adds Vencord's buttons before it with the function that makes all of them. A click is a message with the number of the button, and the loader handles those with a number that Discord doesn't use. If anything is different, only the plugins that need it are missing. Another function decides which of Discord's own buttons there are. With ShowAllMessageButtons on, the loader tells it that you hold shift.
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The counts of friend and message requests come from three small functions, which the loader finds by the buttons that use them. It passes 0 to them, like when there are no requests.

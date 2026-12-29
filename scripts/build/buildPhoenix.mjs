@@ -62,7 +62,7 @@ function writePluginList() {
     const ignore = () => { };
     const phoenix = {
         // The parts that the loader has, see host.js
-        gateway: Object.fromEntries(["messageCreate", "messageUpdate", "messageDelete", "messageDeleteBulk", "messageAck"].map(name => [name, {}])),
+        gateway: Object.fromEntries(["messageCreate", "messageUpdate", "messageDelete", "messageDeleteBulk", "messageAck", "messagesLoaded"].map(name => [name, {}])),
         hook: ignore,
         onUnload: ignore,
         log: { debug: ignore, info: ignore, warn: console.warn, error: console.error },

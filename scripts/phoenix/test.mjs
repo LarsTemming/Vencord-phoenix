@@ -48,7 +48,7 @@ async function testHost() {
         usePlainFolders: isPlain => { hidden.folders = isPlain; },
         reply: (...reply) => replies.push(reply)
     };
-    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasButtons: true, __hasShiftButtons: true, __hasTimers: true, __hasCounts: true, __hasFolders: true, __hasTranslator: true });
+    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasHistory: true, __hasButtons: true, __hasShiftButtons: true, __hasTimers: true, __hasCounts: true, __hasFolders: true, __hasTranslator: true });
     for (const file of ["../../native/phoenix/src/host.js", "../../dist/phoenix/vencord.js"]) {
         runInContext(readFileSync(resolve(import.meta.dirname, file), "utf-8"), host, { filename: file });
     }
@@ -77,6 +77,12 @@ async function testHost() {
     host.__host.copy("3", "Copy Raw Content");
     await wait();
     deepEqual([copied.length, errors.length], [1, 1]);
+
+    const old = { ...message, id: "8", content: "old" };
+    host.__host.event(20, "MESSAGES_LOADED", JSON.stringify({ messages: [old] }));
+    deepEqual(replies.at(-1), [20, "send", undefined]);
+    host.__host.buttons(21, "8");
+    deepEqual(JSON.parse(`${replies.at(-1)?.[2]}`).map(([label]) => label), ["Copy Raw Content", "Copy Message JSON"]);
 
     const file = { url: "https://cdn.discordapp.com/a.txt", filename: "a.txt", size: 2 };
     host.__host.event(1, "MESSAGE_CREATE", JSON.stringify({ ...message, id: "4", attachments: [file] }));

@@ -64,7 +64,7 @@ fn as_integer(text: &str, key: &str, style: &Style) -> Option<i128> {
     (number.to_string() == text).then_some(number)
 }
 
-fn protect_integers(value: &mut Value, key: &str, style: &mut Style) {
+pub fn protect_integers(value: &mut Value, key: &str, style: &mut Style) {
     match value {
         Value::Number(number) => {
             if let Some(large) = number.as_i128() {
@@ -77,7 +77,7 @@ fn protect_integers(value: &mut Value, key: &str, style: &mut Style) {
     }
 }
 
-fn restore_integers(value: &mut Value, key: &str, style: &Style) {
+pub fn restore_integers(value: &mut Value, key: &str, style: &Style) {
     match value {
         Value::String(text) => {
             if let Some(number) = as_integer(text, key, style).and_then(Number::from_i128) {

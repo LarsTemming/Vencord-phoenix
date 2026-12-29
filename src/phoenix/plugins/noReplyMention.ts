@@ -9,7 +9,7 @@ import { Devs } from "@utils/constants";
 import { OptionType } from "@utils/types";
 
 import { editJson } from "../json";
-import { definePhoenixPlugin, PhoenixMessage } from "../runtime";
+import { definePhoenixPlugin, LoadedMessages, PhoenixMessage } from "../runtime";
 
 const MAX_MESSAGES = 5000;
 
@@ -49,6 +49,13 @@ const getDigits = (id: unknown) => String(id).replace(/\D/g, "");
 /** The author of a message and their roles. A reply only has the id of the message it is for */
 const authors = new Map<string, string[]>();
 
+function remember({ id, author, member }: PhoenixMessage) {
+    // Downloaded messages don't have the roles
+    if (!member && authors.has(id)) return;
+    authors.set(id, [author.id, ...member?.roles ?? []]);
+    if (authors.size > MAX_MESSAGES) authors.delete(authors.keys().next().value!);
+}
+
 function mayPing(messageId: unknown) {
     const { userList, roleList, shouldPingListed } = settings.store;
     const listed = `${userList},${roleList}`.split(/[\s,]+/);
@@ -64,12 +71,8 @@ export default definePhoenixPlugin({
 
     ...phoenix.gateway.messageCreate && {
         gateway: {
-            messageCreate: {
-                after({ id, author, member }: PhoenixMessage) {
-                    authors.set(id, [author.id, ...member?.roles ?? []]);
-                    if (authors.size > MAX_MESSAGES) authors.delete(authors.keys().next().value!);
-                }
-            }
+            messageCreate: { after: remember },
+            messagesLoaded: { after: ({ messages }: LoadedMessages) => { messages.forEach(remember); } }
         }
     },
 

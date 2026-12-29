@@ -8,9 +8,10 @@ import type { MessageObject } from "@api/MessageEvents";
 import unindent from "@plugins/unindent";
 
 import { definePhoenixPlugin, PhoenixMessage } from "../runtime";
+import { changesEach } from "./history";
 
 /** Without access to how messages are drawn, the ones you receive are changed before Phoenix sees them */
-function before(message: PhoenixMessage) {
+function before(message: PhoenixMessage): PhoenixMessage | undefined {
     if (typeof message.content !== "string" || !message.content.includes("```")) return;
 
     const changed = { content: message.content } as MessageObject;
@@ -20,5 +21,6 @@ function before(message: PhoenixMessage) {
 
 export default definePhoenixPlugin({
     ...unindent,
-    ...phoenix.gateway.messageCreate && { gateway: { messageCreate: { before }, messageUpdate: { before } } }
+    changesContent: true,
+    ...phoenix.gateway.messageCreate && { gateway: { messageCreate: { before }, messageUpdate: { before }, messagesLoaded: { before: changesEach(before) } } }
 });

@@ -91,6 +91,8 @@ function registerGatewayHooks(plugin: PhoenixPlugin) {
     for (const [name, hooks] of Object.entries(plugin.gateway ?? {})) {
         const event = phoenix.gateway[name];
         if (!event) {
+            // Plugins that use it still work for new messages
+            if (name === "messagesLoaded") continue;
             logger.warn(`${plugin.name}: this Phoenix build has no ${name} event`);
             continue;
         }
@@ -123,7 +125,8 @@ export function initPlugins(plugins: PhoenixPlugin[]) {
 
     const settings = registerSettings(schema);
 
-    plugins.forEach(registerGatewayHooks);
+    for (const plugin of plugins) if (plugin.changesContent) registerGatewayHooks(plugin);
+    for (const plugin of plugins) if (!plugin.changesContent) registerGatewayHooks(plugin);
     phoenix.messages.onSend((text, ctx) => handleSend(text, ctx.channelId));
     phoenix.discord.onRequest({ method: "PATCH", pathIncludes: "/messages/" }, req => handleEdit(req.path, req.body));
     phoenix.onUnload(() => [...running.keys()].forEach(stopPlugin));

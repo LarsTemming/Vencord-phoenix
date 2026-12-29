@@ -73,7 +73,7 @@ const runtime = (() => {
 
     return {
         platform: "windows",
-        gateway: Object.fromEntries(["messageCreate", "messageUpdate", "messageDelete", "messageDeleteBulk", "messageAck"].map(name => [name, { name }])),
+        gateway: Object.fromEntries(["messageCreate", "messageUpdate", "messageDelete", "messageDeleteBulk", "messageAck", "messagesLoaded"].map(name => [name, { name }])),
         hook: ({ name }, hooks) => { (mock.hooks[name] ??= []).push(hooks); },
         enqueue: ({ name }, payload) => { mock.enqueued.push([name, payload]); },
         here: () => ({ channelId: "1", guildId: null, userId: "99" }),

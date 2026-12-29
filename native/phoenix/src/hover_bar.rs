@@ -804,7 +804,9 @@ mod tests {
         };
         assert_eq!(make(1, &context), (100, vec![]));
         translate::set_on(true);
-        let expected = ("vencord-Translate".to_owned(), 1, TRANSLATE.to_owned(), 9, OURS);
+        // Other tests can have added labels
+        let translate = number_of(TRANSLATE).unwrap();
+        let expected = ("vencord-Translate".to_owned(), 1, TRANSLATE.to_owned(), 9, translate);
         assert_eq!(make(1, &context), (101, vec![expected]));
         assert_eq!(make(0, &context), (100, vec![]));
         // A state of another message means that something is different than expected
@@ -823,13 +825,13 @@ mod tests {
             unsafe { update::<0>(6, 7, message.as_ptr() as usize, 3) }
         };
         assert_eq!(click(CLICK.tag, CLICK.kind, MORE), 16);
-        assert_eq!(click(CLICK.tag, CLICK.kind + 1, OURS), 16);
-        assert_eq!(click(CLICK.tag + 1, CLICK.kind, OURS), 16);
-        let toggle = || assert_eq!(click(CLICK.tag, CLICK.kind, OURS), 0);
+        assert_eq!(click(CLICK.tag, CLICK.kind + 1, translate), 16);
+        assert_eq!(click(CLICK.tag + 1, CLICK.kind, translate), 16);
+        let toggle = || assert_eq!(click(CLICK.tag, CLICK.kind, translate), 0);
         assert_eq!(translate::tests::with_state(0, toggle), (vec![("start", 456, 20)], true));
         // Also without the plugin, because there is no other way back
         translate::set_on(false);
-        let expected = ("vencord-Translate".to_owned(), 2, REVERT.to_owned(), 9, OURS);
+        let expected = ("vencord-Translate".to_owned(), 2, REVERT.to_owned(), 9, translate);
         assert_eq!(make(1, &context), (101, vec![expected]));
         assert_eq!(translate::tests::with_state(2, toggle), (vec![("revert", 456, 20)], false));
         assert_eq!(click(CLICK.tag, CLICK.kind, 0xff), 0);

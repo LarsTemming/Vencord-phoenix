@@ -297,7 +297,7 @@ impl Program {
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, hover_bar, page, requests, timers, translate, tweaks};
+    use crate::{events, history, hover_bar, page, requests, timers, translate, tweaks};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -309,17 +309,19 @@ mod tests {
                 if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
                     let requests = requests::find(&path);
                     let events = events::find(&path);
+                    let history = history::find(&path);
                     let bar = hover_bar::find(&path);
                     let page = page::find(&path);
                     let timers = timers::find(&path);
                     let (counts, folders) = (tweaks::find_counts(&path), tweaks::find_folders(&path));
                     let translator = translate::find(&path);
-                    println!("{}: requests {requests:x?}, events {events:x?}", path.display());
+                    println!("{}: requests {requests:x?}, events {events:x?}, history {history:x?}", path.display());
                     println!(
                         "{bar:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}\n{translator:x?}"
                     );
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
+                    history.unwrap();
                     assert!(bar.unwrap().list_buttons.is_some());
                     page.unwrap();
                     timers.unwrap();

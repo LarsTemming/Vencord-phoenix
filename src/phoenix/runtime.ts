@@ -58,6 +58,11 @@ export interface PhoenixMessage {
     attachments?: (EmbedMedia & { content_type?: string; filename?: string; size?: number; })[];
 }
 
+/** What the hooks for `messagesLoaded` get: a part of the history of a channel, or a list like that of your mentions */
+export interface LoadedMessages {
+    messages: PhoenixMessage[];
+}
+
 export interface MessageContext extends UiContext {
     messageId: string;
     message?: PhoenixMessage;
@@ -139,6 +144,7 @@ export type CopyText = string | (() => Promise<string>);
 
 export interface PhoenixRuntime {
     readonly platform: string;
+    /** `messagesLoaded` is for messages that Phoenix downloads. It is missing if the loader doesn't know how this build does that */
     readonly gateway: Record<string, object | undefined>;
     hook(event: object, hooks: GatewayHooks): void;
     enqueue(event: object, payload: object): void;
@@ -221,6 +227,8 @@ declare global {
 }
 
 export interface PhoenixPlugin extends PluginDef {
+    /** Whether its gateway hooks change the text of messages. They then run first, so that other plugins don't mistake that for an edit */
+    changesContent?: boolean;
     /** Hooks for gateway events, keyed by the runtime's event names. Only run while the plugin is enabled */
     gateway?: Record<string, GatewayHooks>;
     /** Register runtime features here. Everything returned is removed when the plugin is disabled */

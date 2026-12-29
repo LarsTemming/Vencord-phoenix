@@ -20,8 +20,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const { __hasEvents: hasEvents, __hasButtons: hasButtons, __hasShiftButtons: hasShiftButtons, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasButtons", "__hasShiftButtons", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasHistory: hasHistory, __hasButtons: hasButtons, __hasShiftButtons: hasShiftButtons, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasHistory", "__hasButtons", "__hasShiftButtons", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -50,12 +50,16 @@
     const copyButtons = [];
     const translators = [];
 
-    const gateway = !hasEvents ? {} : Object.fromEntries(Object.entries({
-        messageCreate: "MESSAGE_CREATE",
-        messageUpdate: "MESSAGE_UPDATE",
-        messageDelete: "MESSAGE_DELETE",
-        messageDeleteBulk: "MESSAGE_DELETE_BULK",
-        messageAck: "MESSAGE_ACK"
+    const gateway = Object.fromEntries(Object.entries({
+        ...hasEvents && {
+            messageCreate: "MESSAGE_CREATE",
+            messageUpdate: "MESSAGE_UPDATE",
+            messageDelete: "MESSAGE_DELETE",
+            messageDeleteBulk: "MESSAGE_DELETE_BULK",
+            messageAck: "MESSAGE_ACK"
+        },
+        // Not an event from Discord. The loader makes it when Phoenix has downloaded older messages
+        ...hasHistory && { messagesLoaded: "MESSAGES_LOADED" }
     }).map(([name, type]) => [name, { type, hooks: [] }]));
 
     /** Discord sends a message back with the nonce it was sent with, which shows who the current user is */

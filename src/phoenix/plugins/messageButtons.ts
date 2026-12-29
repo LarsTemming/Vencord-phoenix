@@ -28,7 +28,7 @@ const addCopy = (label: string, icon: string, getText: (message: PhoenixMessage)
 
 export const viewRaw = definePhoenixPlugin({
     name: "ViewRaw",
-    description: "Copy the raw content/data of messages that arrived while Discord was open, with buttons that show up when you hover over them",
+    description: "Copy the raw content/data of messages, with buttons that show up when you hover over them",
     authors: [Devs.KingFish, Devs.Ven, Devs.rad, Devs.ImLvna],
     ...remembersMessages,
     setup: () => [
@@ -39,7 +39,7 @@ export const viewRaw = definePhoenixPlugin({
 
 export const copyUserURLs = definePhoenixPlugin({
     name: "CopyUserURLs",
-    description: "Adds a 'Copy User URL' button to messages that arrived while Discord was open",
+    description: "Adds a 'Copy User URL' button to messages",
     authors: [Devs.castdrian],
     ...remembersMessages,
     // Webhooks have no profile
@@ -48,7 +48,7 @@ export const copyUserURLs = definePhoenixPlugin({
 
 export const viewIcons = definePhoenixPlugin({
     name: "ViewIcons",
-    description: "Adds a 'Copy Avatar URL' button to messages that arrived while Discord was open",
+    description: "Adds a 'Copy Avatar URL' button to messages",
     authors: [Devs.Ven, Devs.TheKodeToad, Devs.Nuckyz, Devs.nyx],
     ...remembersMessages,
     setup: () => [
@@ -58,7 +58,7 @@ export const viewIcons = definePhoenixPlugin({
 
 export const copyEmojiMarkdown = definePhoenixPlugin({
     name: "CopyEmojiMarkdown",
-    description: "Adds a 'Copy Emoji Markdown' button to messages with custom emojis that arrived while Discord was open",
+    description: "Adds a 'Copy Emoji Markdown' button to messages with custom emojis",
     authors: [Devs.HappyEnderman, Devs.Vishnya],
     ...remembersMessages,
     setup: () => [
@@ -71,7 +71,7 @@ export const copyEmojiMarkdown = definePhoenixPlugin({
 
 export const voiceDownload = definePhoenixPlugin({
     name: "VoiceDownload",
-    description: "Adds a 'Copy Voice Message URL' button to voice messages that arrived while Discord was open. Open it in a browser to download the message",
+    description: "Adds a 'Copy Voice Message URL' button to voice messages. Open it in a browser to download the message",
     authors: [Devs.puv],
     ...remembersMessages,
     setup: () => [
@@ -87,7 +87,7 @@ const textFileRegex = /\.(?:txt|log|md|csv|json|ya?ml|toml|ini|cfg|conf|xml|html
 
 export const copyFileContents = definePhoenixPlugin({
     name: "CopyFileContents",
-    description: "Adds a 'Copy File Contents' button to messages with a text file that arrived while Discord was open",
+    description: "Adds a 'Copy File Contents' button to messages with a text file",
     authors: [Devs.Obsidian, Devs.Nuckyz],
     ...remembersMessages,
     setup: () => [
@@ -123,7 +123,7 @@ const imageSearchSettings = definePluginSettings({
 
 export const reverseImageSearch = definePhoenixPlugin({
     name: "ReverseImageSearch",
-    description: "Adds a 'Copy Image Search URL' button to messages with an image that arrived while Discord was open. Open it in a browser to search",
+    description: "Adds a 'Copy Image Search URL' button to messages with an image. Open it in a browser to search",
     authors: [Devs.Ven, Devs.Nuckyz],
     settings: imageSearchSettings,
     ...remembersMessages,

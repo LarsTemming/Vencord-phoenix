@@ -10,6 +10,7 @@ import { OptionType } from "@utils/types";
 
 import { getCurrentUserId } from "../compat/discord";
 import { definePhoenixPlugin, PhoenixMessage, Remover } from "../runtime";
+import { changesEach } from "./history";
 
 const RED = 0xFFF23F43;
 const GREY = 0xFF949BA4;
@@ -112,6 +113,8 @@ function keepDeleted(id: string, { channel_id, guild_id }: DeleteEvent) {
     if (!message || !settings.store.logDeletes || shouldIgnore(message, channel_id, guild_id)) return false;
 
     message.deleted = true;
+    // Downloaded messages don't have it
+    if (guild_id) message.payload = { ...message.payload, guild_id };
     accessory?.update?.(id);
     return true;
 }
@@ -132,6 +135,22 @@ function withLog({ payload, content, edits, deleted, authorId }: LoggedMessage):
     return { ...payload, nonce: undefined, content: lines.join("\n") };
 }
 
+/** Returns what to show instead of a new version of a message, if that has edits */
+function logEdit(message: PhoenixMessage) {
+    const logged = messages.get(message.id);
+    if (!logged) return;
+
+    logged.payload = { ...logged.payload, ...message };
+    if (typeof message.content !== "string") return;
+
+    if (logged.content !== message.content) {
+        if (settings.store.logEdits && !shouldIgnore(logged, message.channel_id, logged.payload.guild_id))
+            logged.edits.push(logged.content);
+        logged.content = message.content;
+    }
+    if (!phoenix.ui && logged.edits.length) return withLog(logged);
+}
+
 export default definePhoenixPlugin({
     name: "MessageLogger",
     description: "Temporarily logs deleted and edited messages.",
@@ -143,21 +162,15 @@ export default definePhoenixPlugin({
             after: (message: PhoenixMessage) => { remember(message); }
         },
         messageUpdate: {
-            before(message: PhoenixMessage) {
-                const logged = messages.get(message.id);
-                if (!logged) return;
-
-                logged.payload = { ...logged.payload, ...message };
-                if (typeof message.content !== "string") return;
-
-                if (logged.content !== message.content) {
-                    if (settings.store.logEdits && !shouldIgnore(logged, message.channel_id, message.guild_id))
-                        logged.edits.push(logged.content);
-                    logged.content = message.content;
-                }
-                if (!phoenix.ui && logged.edits.length) return withLog(logged);
-            },
+            before: logEdit,
             after: (message: PhoenixMessage) => { accessory?.update?.(message.id); }
+        },
+        messagesLoaded: {
+            // Those that changed since Phoenix last had them count as edited too
+            before: changesEach(message => {
+                remember(message);
+                return logEdit(message);
+            })
         },
         messageDelete: {
             before(event: DeleteEvent & { id: string; }) {
@@ -192,7 +205,7 @@ export default definePhoenixPlugin({
 
         accessory = phoenix.ui.addMessageAccessory({
             render({ messageId, message }) {
-                // Messages from the channel history never arrive as gateway events, so remember them once they are shown
+                // Without `messagesLoaded`, messages from the channel history are only known once they are shown
                 const logged = message ? remember(message) : messages.get(messageId);
                 if (!logged || !logged.deleted && !logged.edits.length) return;
 

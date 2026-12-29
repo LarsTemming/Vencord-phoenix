@@ -8,8 +8,9 @@ import { definePluginSettings } from "@api/Settings";
 import { Devs } from "@utils/constants";
 import { OptionType } from "@utils/types";
 
-import { definePhoenixPlugin, PhoenixEmbed, PhoenixMessage } from "../runtime";
+import { definePhoenixPlugin, LoadedMessages, PhoenixEmbed, PhoenixMessage } from "../runtime";
 import { addsEmbeds } from "./addedEmbeds";
+import { changesEach } from "./history";
 import { getKnownMessage, remembersMessages } from "./knownMessages";
 import { getAvatarUrl, getImage } from "./messageMedia";
 
@@ -88,13 +89,20 @@ const { before, clear } = addsEmbeds((message, previous) =>
 
 export default definePhoenixPlugin({
     name: "MessageLinkEmbeds",
-    description: "Adds a preview to messages that link another message, if that one arrived while Discord was open",
+    description: "Adds a preview to messages that link another message, if Discord has loaded that one",
     authors: [Devs.TheSun, Devs.Ven, Devs.RyanCaoDev],
     settings,
     start: remembersMessages.start,
     gateway: {
         messageCreate: { before, ...remembersMessages.gateway.messageCreate },
         messageUpdate: { before, ...remembersMessages.gateway.messageUpdate },
+        messagesLoaded: {
+            before(loaded: LoadedMessages) {
+                // They can link each other
+                remembersMessages.gateway.messagesLoaded.after(loaded);
+                return changesEach(before)(loaded);
+            }
+        },
         messageDelete: {
             after({ id }: { id: string; }) {
                 if (getKnownMessage(id)) deleted.add(id);

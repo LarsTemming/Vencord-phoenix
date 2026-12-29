@@ -413,6 +413,73 @@ const scenarios = (() => {
             equal([mock.send("/brb"), mock.send("!brb")], ["Be right back", "!brb"]);
         }),
 
+        "plugins know messages that Phoenix downloads": withPlugin("ViewRaw", () => {
+            const messages = [message("70", "old"), message("71", "older")];
+            equal(mock.event("messagesLoaded", { messages }), { messages });
+            equal(["70", "71", "72"].map(id => copies(id)["Copy Raw Content"]), ["old", "older", undefined]);
+            mock.event("messageUpdate", { id: "71", channel_id: "1", content: "new" });
+            equal(copies("71")["Copy Raw Content"], "new");
+        }),
+
+        "Unindent changes downloaded messages": withPlugin("Unindent", () => {
+            const code = message("73", "```\n    a\n```");
+            equal(mock.event("messagesLoaded", { messages: [message("74", "hi"), code] }), { messages: [message("74", "hi"), message("73", "```\na\n```")] });
+            equal(code.content, "```\n    a\n```");
+        }),
+
+        "MessageLogger keeps downloaded messages": withPlugin("MessageLogger", async () => {
+            const { ui } = phoenix;
+            // Like the loader, which can't reach the interface yet
+            Object.assign(phoenix, { ui: undefined, replaceEvent: ({ name }, payload) => ({ name, payload }) });
+            try {
+                const load = (...messages) => mock.event("messagesLoaded", { messages }).messages.map(({ content }) => content);
+                equal(load(message("75", "first"), message("76", "hi")), ["first", "hi"]);
+                // It was edited while the channel wasn't loaded, and stays that way
+                equal(load(message("75", "second")), ["-# first (edited)\nsecond"]);
+                equal(load(message("75", "second"), message("76", "hi")), ["-# first (edited)\nsecond", "hi"]);
+
+                const { name, payload } = mock.event("messageDelete", { id: "76", channel_id: "1", guild_id: "9" });
+                equal([name, payload.guild_id, payload.content, payload.author.id], ["messageUpdate", "9", "hi\n-# (deleted)", "5"]);
+            } finally {
+                Object.assign(phoenix, { ui, replaceEvent: undefined });
+            }
+        }),
+
+        "Unindent is not logged as an edit": withPlugin("MessageLogger", async () => {
+            await withPlugin("Unindent", () => {
+                const code = message("80", "```\n    a\n```");
+                mock.event("messageCreate", code);
+                mock.event("messageUpdate", { ...code, embeds: [{}] });
+                mock.event("messagesLoaded", { messages: [code] });
+                equal(copies("80"), {});
+            })();
+        }),
+
+        "MessageLinkEmbeds previews downloaded messages": withPlugin("MessageLinkEmbeds", () => {
+            const [channel, linked] = ["123456789012345678", "223456789012345678"];
+            const messages = [
+                message("323456789012345678", `https://discord.com/channels/@me/${channel}/${linked}`, { embeds: [] }),
+                message(linked, "linked", { channel_id: channel, embeds: [] })
+            ];
+            const loaded = mock.event("messagesLoaded", { messages }).messages;
+            equal(loaded.map(({ embeds }) => embeds.map(({ description }) => description)), [["linked"], []]);
+        }),
+
+        "NoReplyMention knows who wrote downloaded messages": withPlugin("NoReplyMention", async () => {
+            mock.event("messageCreate", message("78", "", { author: { id: "5", username: "a" }, member: { roles: ["8"] } }));
+            mock.event("messagesLoaded", { messages: [message("77", ""), message("78", "")] });
+            const pings = async id => {
+                const { body } = await mock.request("POST", "/channels/1/messages", JSON.stringify({ content: "hi", message_reference: { message_id: id } }));
+                return JSON.parse(body).allowed_mentions?.replied_user ?? true;
+            };
+            mock.set("NoReplyMention", "userList", "5");
+            equal([await pings("77"), await pings("79")], [true, false]);
+            mock.set("NoReplyMention", "userList", "");
+            mock.set("NoReplyMention", "roleList", "8");
+            equal([await pings("77"), await pings("78")], [false, true]);
+            mock.set("NoReplyMention", "roleList", "");
+        }),
+
         "CopyUserURLs copies a link": withPlugin("CopyUserURLs", () => {
             mock.event("messageCreate", message("22", ""));
             mock.event("messageCreate", message("23", "", { webhook_id: "5" }));

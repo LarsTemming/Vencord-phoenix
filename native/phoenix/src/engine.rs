@@ -315,6 +315,7 @@ impl Engine {
 /// The parts of Phoenix that were found, which plugins can use.
 pub struct Features {
     pub events: bool,
+    pub history: bool,
     pub buttons: bool,
     pub shift_buttons: bool,
     pub timers: bool,
@@ -344,6 +345,7 @@ pub fn start(bundle: String, features: Features) -> Result<(), String> {
                 ctx.globals().set("__settings", files::read(SETTINGS).unwrap_or_default())?;
                 ctx.globals().set("__storage", files::read(STORAGE).unwrap_or_default())?;
                 ctx.globals().set("__hasEvents", features.events)?;
+                ctx.globals().set("__hasHistory", features.history)?;
                 ctx.globals().set("__hasButtons", features.buttons)?;
                 ctx.globals().set("__hasShiftButtons", features.shift_buttons)?;
                 ctx.globals().set("__hasTimers", features.timers)?;
