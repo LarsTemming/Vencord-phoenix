@@ -49,6 +49,9 @@ const MODEL_ID: &str = "developer_mode";
 /// Where the number of a view is in what opening a page returns
 const OPENED_VIEW: usize = 16;
 
+/// The switch above the plugins. Its name in `settings.json` can't be one of a plugin.
+const EXPLAIN: &str = "Vencord_explainPlugins";
+
 const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
 
 type Pointer = *mut c_void;
@@ -154,6 +157,8 @@ struct Row {
     key: &'static str,
     title: &'static str,
     description: &'static str,
+    /// Replaces the description while the plugins are explained
+    help: &'static str,
     is_on_by_default: bool,
     is_required: bool,
     turn_off: *const Message,
@@ -167,6 +172,8 @@ struct Page {
     /// Discord's, and a copy that opens Vencord's page
     developer: OpenTable,
     ours: OpenTable,
+    /// Shows what every plugin does in more detail
+    explain: Row,
     rows: Vec<Row>,
     values: Mutex<(Values, Instant)>,
 }
@@ -198,6 +205,7 @@ impl Row {
             title: keep(title),
             description: keep(description),
             is_on_by_default,
+            help: "",
             is_required: false,
             turn_off: message(false),
             turn_on: message(true),
@@ -206,12 +214,15 @@ impl Row {
     }
 
     fn for_plugin(plugin: &Plugin) -> Self {
-        let mut description = plugin.description.clone();
-        if plugin.settings.iter().any(|setting| !matches!(setting.kind, Kind::Switch)) {
-            let end = if description.ends_with(['.', '!', '?']) { "" } else { "." };
-            description += end;
-            description += " The Vencord settings window has more options.";
-        }
+        let has_more = plugin.settings.iter().any(|setting| !matches!(setting.kind, Kind::Switch));
+        let complete = |text: &str| {
+            let end = if text.ends_with(['.', '!', '?', '"']) { "" } else { "." };
+            let more =
+                if has_more { format!("{end} The Vencord settings window has more options.") } else { String::new() };
+            format!("{text}{more}")
+        };
+        // Either one can be missing
+        let or = |text: &str, other: &str| complete(if text.is_empty() { other } else { text });
 
         let switches = plugin.settings.iter().filter(|setting| matches!(setting.kind, Kind::Switch));
         let options = switches.map(|setting| {
@@ -219,8 +230,10 @@ impl Row {
             Self::new(&setting.key, title, setting.description.clone(), setting.default == true)
         });
         let options = options.collect();
+        let description = or(&plugin.description, &plugin.help);
+        let help = keep(or(&plugin.help, &plugin.description));
         let row = Self::new(&plugin.name, plugin.name.clone(), description, plugin.is_on_by_default);
-        Self { is_required: plugin.is_required, options, ..row }
+        Self { is_required: plugin.is_required, help, options, ..row }
     }
 }
 
@@ -450,11 +463,11 @@ unsafe extern "C-unwind" fn on_switch(
 }
 
 /// Makes a row, or nothing if the search hides it.
-fn make_row(item: &Row, is_on: bool, theme: Pointer, search: Search) -> Pointer {
+fn make_row(item: &Row, description: &'static str, is_on: bool, theme: Pointer, search: Search) -> Pointer {
     let make = |anchor: &'static str| unsafe {
         let mut id = RowId { data: item.key.as_ptr(), length: item.key.len(), kind: 0, unused: 0 };
         let mut title = RowTitle { title: Text::new(item.title), label: Text::NONE };
-        let mut details = RowDetails { extra: null_mut(), description: Text::new(item.description) };
+        let mut details = RowDetails { extra: null_mut(), description: Text::new(description) };
         MESSAGE.set(if is_on { item.turn_off } else { item.turn_on });
         let element = row()(&mut id, &mut title, 0xffff, 0, &mut details, is_on.into(), item.is_required.into(), theme);
         MESSAGE.set(null());
@@ -475,12 +488,14 @@ fn make_rows(page: &Page) -> Vec<Pointer> {
         values.1 = Instant::now();
     }
 
-    let mut elements = Vec::new();
+    let make = |item: &Row, description, is_on| make_row(item, description, is_on, theme, search);
+    let is_explained = values.0.is_on(EXPLAIN, false);
+    let mut elements = vec![make(&page.explain, page.explain.description, is_explained)];
     for item in &page.rows {
         let is_on = item.is_required || values.0.is_on(item.key, item.is_on_by_default);
-        elements.push(make_row(item, is_on, theme, search));
+        elements.push(make(item, if is_explained { item.help } else { item.description }, is_on));
         for option in item.options.iter().filter(|_| is_on) {
-            elements.push(make_row(option, values.0.is_on(option.key, option.is_on_by_default), theme, search));
+            elements.push(make(option, option.description, values.0.is_on(option.key, option.is_on_by_default)));
         }
     }
     elements.retain(|element| !element.is_null());
@@ -570,10 +585,12 @@ pub fn install(found: Found, folder: &Path) -> Result<(), String> {
     ];
 
     let rows = read_plugins(folder)?.iter().map(Row::for_plugin).collect();
+    let description = "Shows how every plugin on this page works, instead of a short description.".to_owned();
+    let explain = Row::new(EXPLAIN, "Explain what each plugin does".to_owned(), description, false);
     let values = Mutex::new((Values::read(), Instant::now()));
     let developer = unsafe { ((base + found.open_table) as *const OpenTable).read() };
     let ours = OpenTable { call: open_page, ..developer };
-    STATE.set(Page { base, found, developer, ours, rows, values }).map_err(|_| "it was added twice")?;
+    STATE.set(Page { base, found, developer, ours, explain, rows, values }).map_err(|_| "it was added twice")?;
 
     for (offset, detour, original) in &hooks {
         let target = (base + offset) as Pointer;

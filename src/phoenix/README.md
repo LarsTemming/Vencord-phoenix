@@ -29,6 +29,8 @@ If Discord crashes, or you close it while it doesn't respond, Vencord pauses: Di
 
 Plugins and options that are switches are in Discord's own settings, on the page **Plugins** under **Vencord**. The settings window has all options.
 
+To see what a plugin does and how to use it, turn on **Explain what each plugin does** at the top of that page, or open **What does this do?** below a plugin in the settings window.
+
 Both edit `%LOCALAPPDATA%\VencordPhoenix\settings.json`. You can also edit that file yourself. Changes apply when it is saved. `vencord.log` in the same folder shows what Vencord is doing.
 
 Like in regular Vencord, everything except NoTrack is off by default.
@@ -99,6 +101,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - `index.ts` lists the included plugins.
 - `compat/` replaces the Vencord modules that depend on Discord's web app. A plugin from `src/plugins` can be added as is if it only imports those, `@utils/types` and `@utils/constants`. The build fails if it needs anything else.
 - `plugins/` has the plugins that needed a rewrite. `definePhoenixPlugin` takes the regular plugin fields, plus `gateway` for gateway event hooks and `setup` for everything else the runtime offers.
+- `pluginHelp.json` has the explanation of every plugin for the settings. The build fails if one is missing.
 - `patches`, `flux`, `contextMenus` and all React components are ignored, because Phoenix has nothing to apply them to.
 
 `pnpm test:phoenix` runs the build against a mock of the loader.

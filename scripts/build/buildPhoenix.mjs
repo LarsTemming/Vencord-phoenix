@@ -79,9 +79,14 @@ function writePluginList() {
 
     // Plugins that are always on only have settings
     const names = new Set(Object.keys(schema).map(key => key.split("_", 1)[0]));
+    const help = JSON.parse(readFileSync("src/phoenix/pluginHelp.json", "utf-8"));
+    const mismatch = [...names].filter(name => !help[name]).concat(Object.keys(help).filter(name => !names.has(name)));
+    if (mismatch.length) throw new Error(`pluginHelp.json has to explain exactly the plugins that are listed, check: ${mismatch.join(", ")}`);
+
     const plugins = [...names].map(name => ({
         name,
         description: schema[name]?.description,
+        help: help[name],
         default: schema[name]?.default,
         required: !schema[name],
         settings: Object.entries(schema)

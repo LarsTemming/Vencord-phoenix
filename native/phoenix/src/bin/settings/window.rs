@@ -186,8 +186,13 @@ fn plugin_card(ui: &mut Ui, plugin: &Plugin, values: &mut Values) {
                 values.set(&plugin.name, is_on.into());
             }
         }
+        ui.add_space(4.0);
+        if !plugin.help.is_empty() {
+            egui::CollapsingHeader::new("What does this do?").id_salt((&plugin.name, "help")).show(ui, |ui| {
+                ui.label(RichText::new(&plugin.help).color(TEXT));
+            });
+        }
         if is_on && !plugin.settings.is_empty() {
-            ui.add_space(4.0);
             egui::CollapsingHeader::new("Options").id_salt(&plugin.name).show(ui, |ui| {
                 for setting in &plugin.settings {
                     ui.add_space(6.0);

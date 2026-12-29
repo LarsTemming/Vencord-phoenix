@@ -40,6 +40,8 @@ pub struct Setting {
 pub struct Plugin {
     pub name: String,
     pub description: String,
+    /// What it does and how to use it, in more detail
+    pub help: String,
     pub is_on_by_default: bool,
     /// Can't be turned off, only its settings can
     pub is_required: bool,
@@ -80,6 +82,7 @@ pub fn read_plugins(folder: &Path) -> Result<Vec<Plugin>, String> {
     let read_plugin = |plugin: &Value| Plugin {
         name: text(plugin, "name"),
         description: text(plugin, "description"),
+        help: text(plugin, "help"),
         is_on_by_default: plugin["default"] == true,
         is_required: plugin["required"] == true,
         settings: plugin["settings"].as_array().into_iter().flatten().filter_map(read_setting).collect(),

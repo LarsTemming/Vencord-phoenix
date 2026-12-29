@@ -327,11 +327,11 @@ fn page_title(number: u8) -> String {
 }
 
 const PLUGINS: &str = r#"[
-    { "name": "First", "description": "Does things", "default": false, "required": false, "settings": [
+    { "name": "First", "description": "Does things", "help": "Does many things", "default": false, "required": false, "settings": [
         { "key": "First_a", "title": "A", "description": "About A", "type": "switch", "default": true },
         { "key": "First_b", "title": "B", "description": "About B", "type": "text", "default": "" }
     ] },
-    { "name": "Second", "description": "Is always there.", "default": true, "required": true, "settings": [] },
+    { "name": "Second", "help": "Is always there.", "default": true, "required": true, "settings": [] },
     { "name": "Third", "description": "Is on", "default": true, "required": false, "settings": [] }
 ]"#;
 
@@ -389,21 +389,54 @@ fn adds_a_page() {
     let rows = |rows: &[(&str, bool)]| -> Vec<(String, bool)> {
         rows.iter().map(|(title, is_on)| ((*title).to_owned(), *is_on)).collect()
     };
-    assert_eq!(titles(), rows(&[("First", false), ("Second", true), ("Third", true)]));
+    assert_eq!(
+        titles(),
+        rows(&[("Explain what each plugin does", false), ("First", false), ("Second", true), ("Third", true)])
+    );
     draw(|rows| {
-        assert_eq!(rows[0].description, "Does things. The Vencord settings window has more options.");
-        assert_eq!([rows[0].is_disabled, rows[1].is_disabled], [false, true]);
+        assert_eq!(rows[1].description, "Does things. The Vencord settings window has more options.");
+        assert_eq!(rows[2].description, "Is always there.");
+        assert_eq!([rows[1].is_disabled, rows[2].is_disabled], [false, true]);
     });
+    click("Explain what each plugin does");
+    draw(|rows| {
+        assert!(rows[0].is_on);
+        assert_eq!(rows[1].description, "Does many things. The Vencord settings window has more options.");
+        assert_eq!([&rows[2].description, &rows[3].description], ["Is always there.", "Is on"]);
+    });
+    click("Explain what each plugin does");
+    draw(|rows| assert_eq!(rows[3].description, "Is on"));
 
     click("First");
-    assert_eq!(titles(), rows(&[("First", true), ("First: A", true), ("Second", true), ("Third", true)]));
+    assert_eq!(
+        titles(),
+        rows(&[
+            ("Explain what each plugin does", false),
+            ("First", true),
+            ("First: A", true),
+            ("Second", true),
+            ("Third", true)
+        ])
+    );
     click("First: A");
     click("Third");
-    assert_eq!(titles(), rows(&[("First", true), ("First: A", false), ("Second", true), ("Third", false)]));
-    assert_eq!((RECEIVED.get(), NOTIFIED.get()), (1, 3));
+    assert_eq!(
+        titles(),
+        rows(&[
+            ("Explain what each plugin does", false),
+            ("First", true),
+            ("First: A", false),
+            ("Second", true),
+            ("Third", false)
+        ])
+    );
+    assert_eq!((RECEIVED.get(), NOTIFIED.get()), (1, 5));
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(folder.join("settings.json")).unwrap()).unwrap();
-    assert_eq!(saved, serde_json::json!({ "Other": 5, "First": true, "First_a": false, "Third": false }));
+    assert_eq!(
+        saved,
+        serde_json::json!({ "Other": 5, "First": true, "First_a": false, "Third": false, "Vencord_explainPlugins": false })
+    );
 
     SEARCHING.set(true);
     assert_eq!(titles(), []);
@@ -412,6 +445,6 @@ fn adds_a_page() {
     assert!(open(17));
     assert_eq!(titles(), [("Developer Mode".to_owned(), false)]);
     assert!(open(25));
-    assert_eq!(titles().len(), 4);
+    assert_eq!(titles().len(), 5);
     fs::remove_dir_all(folder).unwrap();
 }

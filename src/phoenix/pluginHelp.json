@@ -1,0 +1,21 @@
+{
+    "AnonymiseFileNames": "Gives files a random name when you send them, so holiday-in-spain.jpg becomes something like 4k9fz2b.jpg. You can also choose one fixed name, or the time you sent it. Voice messages keep their name.",
+    "ClearURLs": "Removes tracking codes from links, like utm_source or the codes that show who shared a link. This happens when you send or edit a message, and the links still work.",
+    "CopyEmojiMarkdown": "Right-click a message with custom emojis and choose Vencord > Copy Emoji Markdown to copy them as text, like <:name:123>. Only works for messages that arrived while this was on.",
+    "CopyUserURLs": "Right-click a message and choose Vencord > Copy User URL to copy a link to the profile of who sent it. Only works for messages that arrived while this was on.",
+    "CustomCommands": "Makes short commands for messages you send often. For example, with hi => Hello {{name}}! as a command, sending !hi Sam sends \"Hello Sam!\" instead.",
+    "DisableCallIdle": "Discord normally ends a DM call after you have been alone in it for a few minutes, and can move you to a server's AFK channel when you are away. With this on, you stay where you are.",
+    "MessageLogger": "Deleted messages stay visible with (deleted) below them, and edited messages show their old text above the new one. For your own messages, right-click and choose Vencord > Copy Edit History. Only works for messages that arrived while this was on, and the log is gone after a restart.",
+    "NoPendingCount": "Hides the red numbers for friend requests and message requests, and leaves them out of the number on the home button. You still get the requests. The numbers can take a moment to change.",
+    "NoReplyMention": "Your replies no longer ping the person you reply to, even if you turned the ping on for that reply. You can make exceptions for users and roles.",
+    "NoTrack": "Stops Discord from sending data about how you use the app. Crash reports are still sent. This is always on, but you can change what it blocks with its options.",
+    "PlainFolderIcon": "Closed server folders get a plain folder icon, instead of the small icons of the servers inside.",
+    "SendTimestamps": "Write a time between backticks, like `17:59` or `5:59 PM`, and everyone sees it in their own time zone. If that time has already passed today, it becomes tomorrow's.",
+    "SilentMessageToggle": "Every message you send while this is on is silent, as if you started it with @silent. People still get the message, but no notification. Turn it off to send normal messages again.",
+    "SilentTyping": "Others don't see that you are typing. You still see it when they are. You can choose channels where others do see it.",
+    "TextReplace": "Changes text in your messages when you send them. For example, with the rule omw => on my way, every omw you send becomes \"on my way\".",
+    "Unindent": "Removes extra spaces at the start of lines in code blocks, if every line has them. Works for messages you send and for new messages from others.",
+    "ViewIcons": "Right-click a message and choose Vencord > Copy Avatar URL to copy a link to the profile picture of who sent it, in full size. Paste it in your browser to see it. Only works for messages that arrived while this was on.",
+    "ViewRaw": "Right-click a message and choose Vencord to copy its text exactly as it was written, with all formatting characters, or everything Discord knows about it as JSON. Only works for messages that arrived while this was on.",
+    "VoiceDownload": "Right-click a voice message and choose Vencord > Copy Voice Message URL. Paste the link in your browser to download it. Only works for messages that arrived while this was on."
+}
