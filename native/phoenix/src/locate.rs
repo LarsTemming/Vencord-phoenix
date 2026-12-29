@@ -320,7 +320,7 @@ mod tests {
                     );
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
-                    bar.unwrap();
+                    assert!(bar.unwrap().list_buttons.is_some());
                     page.unwrap();
                     timers.unwrap();
                     counts.unwrap();

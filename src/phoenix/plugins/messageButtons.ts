@@ -8,7 +8,7 @@ import { definePluginSettings } from "@api/Settings";
 import { Devs } from "@utils/constants";
 import { OptionType } from "@utils/types";
 
-import { definePhoenixPlugin, PhoenixMessage } from "../runtime";
+import { CopyText, definePhoenixPlugin, PhoenixMessage } from "../runtime";
 import { getKnownMessage, remembersMessages } from "./knownMessages";
 import { getAvatarUrl, getImage } from "./messageMedia";
 
@@ -16,7 +16,7 @@ import { getAvatarUrl, getImage } from "./messageMedia";
 
 const IS_VOICE_MESSAGE = 1 << 13;
 
-const addCopy = (label: string, icon: string, getText: (message: PhoenixMessage) => string | undefined) =>
+const addCopy = (label: string, icon: string, getText: (message: PhoenixMessage) => CopyText | undefined) =>
     phoenix.messageButtons!.addCopy({
         label,
         icon,
@@ -78,6 +78,30 @@ export const voiceDownload = definePhoenixPlugin({
         addCopy("Copy Voice Message URL", "Download", ({ flags, attachments }) =>
             (flags ?? 0) & IS_VOICE_MESSAGE ? attachments?.[0]?.url : undefined
         )
+    ]
+});
+
+const MAX_FILE_SIZE = 1024 * 1024;
+const textTypeRegex = /^text\/|^application\/(?:[\w.-]+\+)?(?:json|xml|javascript|x-javascript|yaml|x-yaml|toml|sql|x-sh)\b/;
+const textFileRegex = /\.(?:txt|log|md|csv|json|ya?ml|toml|ini|cfg|conf|xml|html?|css|[cm]?[jt]sx?|py|rs|go|java|kt|cs?|cpp|h|hpp|lua|php|rb|sh|bat|ps1|sql|diff|patch)$/i;
+
+export const copyFileContents = definePhoenixPlugin({
+    name: "CopyFileContents",
+    description: "Adds a 'Copy File Contents' button to messages with a text file that arrived while Discord was open",
+    authors: [Devs.Obsidian, Devs.Nuckyz],
+    ...remembersMessages,
+    setup: () => [
+        addCopy("Copy File Contents", "Copy", ({ attachments }) => {
+            const file = attachments?.find(({ content_type, filename, size }) =>
+                (size ?? 0) <= MAX_FILE_SIZE && (textTypeRegex.test(content_type ?? "") || textFileRegex.test(filename ?? ""))
+            );
+            return file && (async () => {
+                // The error has the link, which shouldn't end up in the log
+                const response = await phoenix.fetch(file.url).catch(() => { throw new Error("The file could not be downloaded"); });
+                if (!response.ok) throw new Error(`Discord answered with status ${response.status}`);
+                return response.text().replace(/^\uFEFF/, "");
+            });
+        })
     ]
 });
 

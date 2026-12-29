@@ -9,6 +9,8 @@
 //! Phoenix makes the bar with one function per button. This adds Vencord's right before the last one, "More", with the
 //! function that makes all of them, so Phoenix draws them and shows their tooltips. A click becomes a message with the
 //! number of the button. Vencord's have numbers that Phoenix doesn't use, and this handles those before Phoenix sees them.
+//!
+//! It can also show the buttons that Phoenix only has while you hold shift.
 
 use std::{
     cell::Cell,
@@ -18,7 +20,7 @@ use std::{
     path::Path,
     sync::{
         Mutex, Once, OnceLock,
-        atomic::{AtomicPtr, Ordering},
+        atomic::{AtomicBool, AtomicPtr, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -31,13 +33,15 @@ use windows_sys::Win32::{
         DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
     },
-    UI::Input::KeyboardAndMouse::GetActiveWindow,
+    UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE},
 };
 
 use crate::{
     engine, files,
     locate::{Image, Program, calls, function, only, vtables},
-    memory, translate,
+    memory,
+    shared::wide,
+    translate,
 };
 
 const TRANSLATE: &str = "Translate";
@@ -61,8 +65,14 @@ const SHOW_COPIED: Duration = Duration::from_secs(2);
 /// Where the state of a bar has the id of its message
 const STATE_ID: usize = 0x58;
 
-/// Where it has how many buttons there are to copy things, which are only there while you hold shift
+/// Where it has how many buttons there are that need shift, like those to copy things
 const STATE_EXTRAS: usize = 0x28;
+
+/// Where a list of buttons has whether others are shown. Phoenix leaves the reactions and "More" out while you hold shift,
+/// and may have "Delete" instead, which could work without asking first.
+const LIST_REACTIONS: usize = 0x19;
+const LIST_DELETE: usize = 0x1c;
+const LIST_MORE: usize = 0x1d;
 
 /// `SmolStr` with a `&'static str`
 #[repr(C)]
@@ -85,6 +95,7 @@ struct Context {
 }
 
 type MakeState = unsafe extern "C-unwind" fn(*mut u8, *const u8, usize, usize, usize, usize, usize, usize) -> *mut u8;
+type ListButtons = unsafe extern "C-unwind" fn(*mut u8, *const u8, usize, usize, usize) -> *mut u8;
 type AddButton = unsafe extern "C-unwind" fn(*mut c_void, *const u8, *const *const Context) -> *mut c_void;
 type MakeButton = unsafe extern "C-unwind" fn(
     *const Context,
@@ -101,9 +112,13 @@ type SetOnClick = unsafe extern "C-unwind" fn(*mut c_void, u64, u8) -> *mut c_vo
 type Update = unsafe extern "C-unwind" fn(usize, usize, usize, usize) -> usize;
 
 static MAKE_STATE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static LIST_BUTTONS: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static ADD_MORE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static SET_ON_CLICK: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static UPDATES: [AtomicPtr<c_void>; 2] = [const { AtomicPtr::new(std::ptr::null_mut()) }; 2];
+
+/// Whether buttons that need shift are always there
+static SHOW_ALL: AtomicBool = AtomicBool::new(false);
 
 /// What a click on a button becomes
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +133,8 @@ struct Click {
 pub struct HoverBar {
     /// Makes the state of a bar from a message
     make_state: usize,
+    /// Decides which buttons a bar has. Missing if only this is different than expected
+    pub list_buttons: Option<usize>,
     add_more: usize,
     make_button: usize,
     append: usize,
@@ -214,16 +231,12 @@ fn known_message(id: u64) -> Option<Message> {
 struct Entry {
     label: String,
     icon: String,
-    text: String,
 }
 
 fn parse_entries(json: &str) -> Option<Vec<Entry>> {
     let list: serde_json::Value = serde_json::from_str(json).ok()?;
     let text = |value: &serde_json::Value| Some(value.as_str()?.to_owned());
-    let entries = list
-        .as_array()?
-        .iter()
-        .map(|entry| Some(Entry { label: text(&entry[0])?, icon: text(&entry[1])?, text: text(&entry[2])? }));
+    let entries = list.as_array()?.iter().map(|entry| Some(Entry { label: text(&entry[0])?, icon: text(&entry[1])? }));
     entries.collect()
 }
 
@@ -295,7 +308,7 @@ fn buttons(message: u64, can_translate: bool, entries: &[Entry], icons: &Icons) 
         let (label, icon) = if is_translated { (REVERT, "Undo") } else { (TRANSLATE, "Language") };
         Some(Button { number: number_of(TRANSLATE)?, key: "vencord-Translate", label, icon: icons.get(icon) })
     });
-    let copies = entries.iter().map(|Entry { label, icon, .. }| {
+    let copies = entries.iter().map(|Entry { label, icon }| {
         let number = number_of(label)?;
         let (shown, icon) = if was_just_copied(message, number) {
             (COPIED, icons.get("CheckmarkLarge"))
@@ -311,15 +324,16 @@ fn word(address: *const u8) -> Option<u64> {
     Some(u64::from_le_bytes(memory::read(address, 8)?.try_into().ok()?))
 }
 
-/// The message of a bar that is being made, unless Phoenix's own buttons for shift are in it.
+/// The message of a bar that is being made, unless Phoenix's own buttons for shift are in it because you hold that.
 unsafe fn message_of(context: *const Context) -> Option<u64> {
     let [state, _, message, _] = *memory::read(context.cast(), size_of::<Context>())?.as_chunks::<8>().0 else {
         return None;
     };
     let [state, message] = [state, message].map(usize::from_le_bytes);
     let id = word(message as *const u8)?;
-    let is_normal = word((state + STATE_ID) as *const u8)? == id && word((state + STATE_EXTRAS) as *const u8)? == 0;
-    is_normal.then_some(id)
+    let is_expected = word((state + STATE_ID) as *const u8)? == id;
+    let has_space = SHOW_ALL.load(Ordering::Relaxed) || word((state + STATE_EXTRAS) as *const u8)? == 0;
+    (is_expected && has_space).then_some(id)
 }
 
 unsafe extern "C-unwind" fn add_more(
@@ -337,7 +351,12 @@ unsafe extern "C-unwind" fn add_more(
             let can_translate = translate::is_on() && known_message(id).is_some_and(|message| message.has_text);
             Some(buttons(id, can_translate, &recent_entries(id), &installed.icons))
         });
-        for (button, stand_in) in buttons.into_iter().flatten().zip(STAND_INS) {
+        let mut stand_ins = STAND_INS;
+        if SHOW_ALL.load(Ordering::Relaxed) {
+            // The first of them are there too, and would light up together with Vencord's
+            stand_ins.reverse();
+        }
+        for (button, stand_in) in buttons.into_iter().flatten().zip(stand_ins) {
             let label = Label { kind: STATIC, data: button.label.as_ptr(), length: button.label.len() };
             let (key, length) = (button.key.as_ptr(), button.key.len());
             NUMBER.set(Some(button.number));
@@ -379,17 +398,49 @@ unsafe extern "C-unwind" fn make_state(
     state
 }
 
-/// Puts a text on the clipboard. Only works on the thread of a window.
+unsafe extern "C-unwind" fn list_buttons(
+    list: *mut u8,
+    abilities: *const u8,
+    has_shift: usize,
+    a: usize,
+    b: usize,
+) -> *mut u8 {
+    let original: ListButtons = unsafe { std::mem::transmute(LIST_BUTTONS.load(Ordering::Acquire)) };
+    // Only the lowest byte is the argument
+    if has_shift as u8 != 0 || !SHOW_ALL.load(Ordering::Relaxed) {
+        return unsafe { original(list, abilities, has_shift, a, b) };
+    }
+    unsafe {
+        let result = original(list, abilities, 1, a, b);
+        list.add(LIST_REACTIONS).write(1);
+        list.add(LIST_DELETE).write(0);
+        list.add(LIST_MORE).write(1);
+        result
+    }
+}
+
+pub fn show_all(is_on: bool) {
+    SHOW_ALL.store(is_on, Ordering::Relaxed);
+}
+
+/// Puts a text on the clipboard.
 fn copy(text: &str) -> Option<()> {
     const UNICODE_TEXT: u32 = 13;
     let text: Vec<u16> = text.replace('\0', "").encode_utf16().chain([0]).collect();
     unsafe {
+        // Windows wants to know which window the text is from
+        let (class, none) = (wide("STATIC"), std::ptr::null_mut());
+        let window =
+            CreateWindowExW(0, class.as_ptr(), class.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, none, none, none.cast());
         // Another program can have it open for a moment
         let is_open = (0..5).any(|attempt| {
             std::thread::sleep(Duration::from_millis(attempt * 5));
-            OpenClipboard(GetActiveWindow()) != 0
+            OpenClipboard(window) != 0
         });
-        is_open.then_some(())?;
+        if !is_open {
+            DestroyWindow(window);
+            return None;
+        }
         let memory = GlobalAlloc(GMEM_MOVEABLE, text.len() * 2);
         let data = if memory.is_null() { memory } else { GlobalLock(memory) };
         let mut is_copied = false;
@@ -403,6 +454,7 @@ fn copy(text: &str) -> Option<()> {
             GlobalFree(memory);
         }
         CloseClipboard();
+        DestroyWindow(window);
         is_copied.then_some(())
     }
 }
@@ -416,13 +468,12 @@ unsafe fn clicked(message: *const u8, click: Click) -> Option<(u64, u8)> {
     is_ours.then(|| (word(2), number))
 }
 
-fn copy_from_plugin(message: u64, number: u8, label: &str) {
-    let entry = entries_for(message).and_then(|entries| entries.into_iter().find(|entry| entry.label == label));
-    if entry.and_then(|entry| copy(&entry.text)).is_none() {
-        files::log("error", &format!("[Loader] \"{label}\" could not copy anything"));
-        return;
-    }
-    if let Ok(mut copied) = JUST_COPIED.lock() {
+/// Copies what a plugin gave for a button.
+pub fn finish_copy(message: String, label: String, text: String) {
+    if copy(&text).is_none() {
+        files::log("error", &format!("[Loader] \"{label}\" could not use the clipboard"));
+    } else if let (Ok(message), Some(number), Ok(mut copied)) = (message.parse(), number_of(&label), JUST_COPIED.lock())
+    {
         *copied = Some((message, number, Instant::now()));
     }
 }
@@ -439,7 +490,7 @@ unsafe extern "C-unwind" fn update<const INDEX: usize>(a: usize, b: usize, c: us
                 }
             } else {
                 guard(|| {
-                    copy_from_plugin(id, number, label?);
+                    engine::copy(id, label?);
                     Some(())
                 });
             }
@@ -538,6 +589,20 @@ fn updates(image: &Image) -> Option<(Vec<usize>, bool)> {
     Some((updates.into_iter().collect(), only(flags)?))
 }
 
+/// The function that decides which buttons a bar has, from the one that makes its state. That uses it for the normal ones
+/// and for those with shift.
+fn list_buttons_of(image: &Image, make_state: usize) -> Option<usize> {
+    // Whether you hold shift, and then the places in the list that `list_buttons` changes
+    const PARTS: [&[u8]; 4] = [&[0x45, 0x84, 0xc0], &[0x88, 0x56, 0x19], &[0x88, 0x46, 0x1c], &[0x88, 0x46, 0x1d]];
+    let steps = calls(image, make_state)?;
+    let twice: BTreeSet<usize> =
+        steps.iter().copied().filter(|step| steps.iter().filter(|other| *other == step).count() == 2).collect();
+    only(twice.into_iter().filter(|&start| {
+        let code = image.function(start).unwrap_or_default();
+        PARTS.iter().all(|part| memmem::find_iter(code, part).count() == 1)
+    }))
+}
+
 fn search(image: &Image) -> Option<HoverBar> {
     let add_more = only(image.functions_using("hover-bar-more")?)?;
     // The label, the button and its name for tests, and adding it to the bar
@@ -570,6 +635,7 @@ fn search(image: &Image) -> Option<HoverBar> {
     let (updates, has_flag) = updates(image)?;
     Some(HoverBar {
         make_state,
+        list_buttons: list_buttons_of(image, make_state),
         add_more,
         make_button,
         append,
@@ -603,6 +669,9 @@ pub fn install(bar: HoverBar) -> Result<(), String> {
     let detours = [update::<0> as *mut c_void, update::<1> as *mut c_void];
     for ((offset, detour), original) in bar.updates.into_iter().zip(detours).zip(&UPDATES) {
         memory::hook(offset, detour, original)?;
+    }
+    if let Some(offset) = bar.list_buttons {
+        memory::hook(offset, list_buttons as *mut c_void, &LIST_BUTTONS)?;
     }
     memory::hook(bar.make_state, make_state as *mut c_void, &MAKE_STATE)?;
     memory::hook(bar.set_on_click, set_on_click as *mut c_void, &SET_ON_CLICK)?;
@@ -673,6 +742,25 @@ mod tests {
         output
     }
 
+    /// Like Phoenix's for a message that you can delete
+    unsafe extern "C-unwind" fn fake_list(
+        list: *mut u8,
+        _: *const u8,
+        has_shift: usize,
+        a: usize,
+        b: usize,
+    ) -> *mut u8 {
+        assert_eq!((a, b), (4, 5));
+        let has_shift = has_shift as u8;
+        unsafe {
+            list.add(LIST_REACTIONS).write(has_shift ^ 1);
+            list.add(LIST_DELETE).write(has_shift);
+            list.add(LIST_MORE).write(has_shift ^ 1);
+            list.add(LIST_REACTIONS - 1).write(has_shift);
+        }
+        list
+    }
+
     unsafe extern "C-unwind" fn fake_update(a: usize, b: usize, _: usize, d: usize) -> usize {
         a + b + d
     }
@@ -723,7 +811,11 @@ mod tests {
         assert_eq!(make(1, &Context { message: &5, ..context }), (100, vec![]));
         let mut with_shift = state;
         with_shift[STATE_EXTRAS] = 8;
-        assert_eq!(make(1, &Context { state: with_shift.as_ptr(), ..context }), (100, vec![]));
+        let with_shift = Context { state: with_shift.as_ptr(), ..context };
+        assert_eq!(make(1, &with_shift), (100, vec![]));
+        show_all(true);
+        assert_eq!(make(1, &with_shift).1[0].3, 3);
+        show_all(false);
 
         // Phoenix gets everything but clicks on Vencord's buttons
         let click = |tag: usize, kind: usize, number: u8| {
@@ -744,11 +836,65 @@ mod tests {
     }
 
     #[test]
+    fn shows_all_buttons() {
+        let _alone = translate::tests::alone();
+        LIST_BUTTONS.store(fake_list as *mut c_void, Ordering::Release);
+        let list = |has_shift: usize| {
+            let mut list = [9_u8; 0x20];
+            unsafe { list_buttons(list.as_mut_ptr(), std::ptr::null(), has_shift, 4, 5) };
+            // Whether it has those for shift, the reactions, "Delete" and "More"
+            [LIST_REACTIONS - 1, LIST_REACTIONS, LIST_DELETE, LIST_MORE].map(|at| list[at])
+        };
+        // There can be anything above the lowest byte
+        let (without, with) = (0xab00, 0xab01);
+        assert_eq!([list(without), list(with)], [[0, 1, 0, 1], [1, 0, 1, 0]]);
+        show_all(true);
+        assert_eq!([list(without), list(with)], [[1, 1, 0, 1], [1, 0, 1, 0]]);
+        show_all(false);
+    }
+
+    /// On a desktop of its own, which has another clipboard than yours.
+    #[test]
+    fn copies_text() {
+        use std::ptr::null;
+
+        use windows_sys::Win32::System::{
+            DataExchange::GetClipboardData,
+            StationsAndDesktops::{
+                CreateDesktopW, CreateWindowStationW, GetProcessWindowStation, SetProcessWindowStation,
+                SetThreadDesktop,
+            },
+        };
+
+        let _alone = translate::tests::alone();
+        const ALL: u32 = 0x1000_0000;
+        let text = std::thread::spawn(move || unsafe {
+            let yours = GetProcessWindowStation();
+            let station = CreateWindowStationW(null(), 0, ALL, null());
+            assert!(!station.is_null() && station != yours);
+            assert_ne!(SetProcessWindowStation(station), 0);
+            let desktop = CreateDesktopW(wide("vencord-test").as_ptr(), null(), null(), 0, ALL, null());
+            assert!(!desktop.is_null());
+            assert_ne!(SetThreadDesktop(desktop), 0);
+
+            finish_copy("90".into(), "Copy 1".into(), "h\0é😀".into());
+            assert_ne!(OpenClipboard(std::ptr::null_mut()), 0);
+            let data: *const u16 = GlobalLock(GetClipboardData(13)).cast();
+            let text: Vec<u16> = (0..).map(|index| *data.add(index)).take_while(|&unit| unit != 0).collect();
+            CloseClipboard();
+            SetProcessWindowStation(yours);
+            String::from_utf16(&text).unwrap()
+        });
+        assert_eq!(text.join().unwrap(), "hé😀");
+        assert!(was_just_copied(90, number_of("Copy 1").unwrap()));
+    }
+
+    #[test]
     fn shows_what_plugins_have() {
         let _alone = translate::tests::alone();
-        let json = r#"[["Copy é", "Paper", "one"], ["Copy All", "Unknown", "two"]]"#;
+        let json = r#"[["Copy é", "Paper"], ["Copy All", "Unknown"]]"#;
         let entries = parse_entries(json).unwrap();
-        assert_eq!(entries[1], Entry { label: "Copy All".into(), icon: "Unknown".into(), text: "two".into() });
+        assert_eq!(entries[1], Entry { label: "Copy All".into(), icon: "Unknown".into() });
         assert_eq!(parse_entries(r#"[["Copy"]]"#), None);
 
         let show = |entries: &[Entry]| {

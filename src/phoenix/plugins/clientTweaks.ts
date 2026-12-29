@@ -45,6 +45,13 @@ export const disableCallIdle = definePhoenixPlugin({
     setup: () => [phoenix.disableCallIdle!("dmCall"), phoenix.disableCallIdle!("guildAfk")]
 });
 
+export const showAllMessageButtons = definePhoenixPlugin({
+    name: "ShowAllMessageButtons",
+    description: "Always show all message buttons, except for Delete, no matter if you are holding the shift key or not.",
+    authors: [Devs.Nuckyz],
+    setup: () => [phoenix.showAllMessageButtons!()]
+});
+
 export const plainFolderIcon = definePhoenixPlugin({
     name: "PlainFolderIcon",
     description: "Dont show the small guild icons in folders",

@@ -56,6 +56,7 @@ These work:
 | OnePingPerDM | Turns the repeated messages into silent ones, so they also have the icon for that. The very first time, it starts once you have sent a message, because the loader doesn't know who you are before that |
 | PlainFolderIcon | None. Closed folders look like open ones |
 | SendTimestamps | Only the text shortcut, no date picker |
+| ShowAllMessageButtons | Doesn't show **Delete**, because with shift Discord doesn't ask if you are sure. That still needs shift |
 | SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
 | SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
@@ -67,13 +68,14 @@ These add a button that copies something to the bar you get by hovering over a m
 | Plugin | Differences from regular Vencord |
 | --- | --- |
 | CopyEmojiMarkdown | Copies all custom emojis in a message. Not in the emoji picker |
+| CopyFileContents | Only the first text file of a message, up to 1 MB. It is downloaded from Discord when you click the button |
 | CopyUserURLs | Copies the link of a message's author. Not in the menu of users |
 | ReverseImageSearch | Copies a link to search for the first image in a message, with the search engine from the settings window |
 | ViewIcons | Copies a link to the avatar of a message's author. No server icons or banners |
 | ViewRaw | Copies the raw content or the JSON of a message, but doesn't show it |
 | VoiceDownload | Copies a link to a voice message, to download it in your browser |
 
-They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get these buttons. They aren't there while you hold shift either, because Discord then shows more of its own.
+They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get these buttons. They aren't there while you hold shift either, because Discord then shows more of its own. With ShowAllMessageButtons on, they always are.
 
 MessageLogger works by turning deletes into edits before Phoenix sees them, so it has some limits:
 
@@ -93,7 +95,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, the plugins that change messages you get and those that copy something of a message stop working, and NoReplyMention and Unindent only change what you send.
-- The bar for a message is made by one function per button. The loader finds the one for "More" by its name, and adds Vencord's buttons before it with the function that makes all of them. A click is a message with the number of the button, and the loader handles those with a number that Discord doesn't use. If anything is different, only the plugins that need it are missing.
+- The bar for a message is made by one function per button. The loader finds the one for "More" by its name, and adds Vencord's buttons before it with the function that makes all of them. A click is a message with the number of the button, and the loader handles those with a number that Discord doesn't use. If anything is different, only the plugins that need it are missing. Another function decides which of Discord's own buttons there are. With ShowAllMessageButtons on, the loader tells it that you hold shift.
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The counts of friend and message requests come from three small functions, which the loader finds by the buttons that use them. It passes 0 to them, like when there are no requests.
 - Folders get a plain icon by changing one jump in memory, which normally depends on whether a folder is open. The loader only changes it if it is exactly as expected, and restores it when you turn the plugin off.

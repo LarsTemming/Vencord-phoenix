@@ -441,6 +441,41 @@ const scenarios = (() => {
             equal([copies("29"), copies("30")], [{ "Copy Voice Message URL": attachments[0].url }, {}]);
         }),
 
+        "CopyFileContents copies a text file": withPlugin("CopyFileContents", async () => {
+            const url = "https://cdn.discordapp.com/attachments/1/2/file";
+            const copy = (id, ...attachments) => {
+                mock.event("messageCreate", message(id, "", { attachments: attachments.map(file => ({ url, size: 5, ...file })) }));
+                return copies(id)["Copy File Contents"];
+            };
+            const image = { filename: "a.png", content_type: "image/png", url: "https://cdn.discordapp.com/image" };
+            const files = [
+                { filename: "a.txt", content_type: "text/plain; charset=utf-8" },
+                { filename: "a", content_type: "application/json" },
+                { filename: "A.RS" }
+            ];
+            equal(files.map((file, i) => typeof copy(`6${i}`, image, file)), ["function", "function", "function"]);
+            equal([copy("65", image), copy("66", { ...files[0], size: 2 ** 20 + 1 }), copy("67")].map(text => typeof text), ["undefined", "undefined", "undefined"]);
+
+            const before = mock.fetched.length;
+            const text = copy("68", image, files[0]);
+            equal(mock.fetched.length, before);
+            mock.replies[url] = "hi";
+            equal([await text(), mock.fetched.slice(before)], ['"hi"', [url]]);
+
+            // The link stays out of the log
+            const errorOf = () => text().then(() => "none", e => e.message);
+            delete mock.replies[url];
+            equal(await errorOf(), "Discord answered with status 503");
+            mock.replies[url] = new Error(`error for ${url}`);
+            equal(await errorOf(), "The file could not be downloaded");
+            delete mock.replies[url];
+        }),
+
+        async "ShowAllMessageButtons is undone when it is turned off"() {
+            await withPlugin("ShowAllMessageButtons", () => equal([...mock.tweaks], ["buttons"]))();
+            equal([...mock.tweaks], []);
+        },
+
         "ReverseImageSearch copies a link": withPlugin("ReverseImageSearch", () => {
             const url = "https://cdn.discordapp.com/attachments/1/2/a.png?ex=1&is=2";
             const search = id => copies(id)["Copy Image Search URL"];
@@ -584,7 +619,7 @@ const scenarios = (() => {
             const plugins = Object.keys(mock.schema).filter(key => !key.includes("_"));
             for (const plugin of plugins) mock.toggle(plugin, true);
             await settle();
-            equal([...mock.tweaks].sort(), ["dmCall", "folders", "friendRequests", "guildAfk", "messageRequests"]);
+            equal([...mock.tweaks].sort(), ["buttons", "dmCall", "folders", "friendRequests", "guildAfk", "messageRequests"]);
 
             mock.unload.forEach(cleanup => cleanup());
             equal([mock.tweaks.size, mock.commands.size, mock.actions.length, mock.accessories.length, mock.buttons.length, mock.copyButtons.length], [0, 0, 0, 0, 0, 0]);

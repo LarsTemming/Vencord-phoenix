@@ -71,6 +71,7 @@ function writePluginList() {
         messages: { onSend: ignore },
         setActivity: ignore,
         messageButtons: { addCopy: ignore },
+        showAllMessageButtons: ignore,
         disableCallIdle: ignore,
         hideCount: ignore,
         plainFolderIcons: ignore,

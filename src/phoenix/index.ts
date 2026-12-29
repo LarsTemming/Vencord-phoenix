@@ -11,10 +11,10 @@ import friendInvites from "@plugins/friendInvites";
 
 import { initPlugins } from "./pluginManager";
 import anonymiseFileNames from "./plugins/anonymiseFileNames";
-import { disableCallIdle, noPendingCount, plainFolderIcon } from "./plugins/clientTweaks";
+import { disableCallIdle, noPendingCount, plainFolderIcon, showAllMessageButtons } from "./plugins/clientTweaks";
 import customCommands from "./plugins/customCommands";
 import customRPC from "./plugins/customRPC";
-import { copyEmojiMarkdown, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload } from "./plugins/messageButtons";
+import { copyEmojiMarkdown, copyFileContents, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload } from "./plugins/messageButtons";
 import messageLatency from "./plugins/messageLatency";
 import messageLinkEmbeds from "./plugins/messageLinkEmbeds";
 import messageLogger from "./plugins/messageLogger";
@@ -36,7 +36,7 @@ const requestPlugins = [anonymiseFileNames, clearURLs, customCommands, noReplyMe
 // These change the events that Phoenix gets, which also works without access to the interface
 const eventPlugins = [messageLatency, messageLinkEmbeds, messageLogger, onePingPerDM];
 
-const buttonPlugins = [copyEmojiMarkdown, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload];
+const buttonPlugins = [copyEmojiMarkdown, copyFileContents, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload];
 
 const activityPlugins = [customRPC, musicRichPresence];
 
@@ -49,6 +49,7 @@ initPlugins([
     ...activityPlugins,
     ...phoenix.gateway.messageDelete ? eventPlugins : [],
     ...phoenix.messageButtons ? buttonPlugins : [],
+    ...phoenix.showAllMessageButtons ? [showAllMessageButtons] : [],
     ...phoenix.disableCallIdle ? [disableCallIdle] : [],
     ...phoenix.hideCount ? [noPendingCount] : [],
     ...phoenix.plainFolderIcons ? [plainFolderIcon] : [],

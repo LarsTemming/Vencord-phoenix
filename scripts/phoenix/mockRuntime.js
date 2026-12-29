@@ -130,6 +130,7 @@ const runtime = (() => {
         disableCallIdle: tweak,
         hideCount: tweak,
         plainFolderIcons: () => tweak("folders"),
+        showAllMessageButtons: () => tweak("buttons"),
         translateMessages: translate => add(mock.translators, translate),
         messageButtons: { addCopy: options => add(mock.copyButtons, options) },
         ui: {

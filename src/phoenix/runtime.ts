@@ -55,7 +55,7 @@ export interface PhoenixMessage {
     webhook_id?: string;
     /** The author's, in servers */
     member?: { roles: string[]; };
-    attachments?: (EmbedMedia & { content_type?: string; })[];
+    attachments?: (EmbedMedia & { content_type?: string; filename?: string; size?: number; })[];
 }
 
 export interface MessageContext extends UiContext {
@@ -135,6 +135,8 @@ export interface RuntimeCommandContext extends UiContext {
     subcommand?: string[];
 }
 
+export type CopyText = string | (() => Promise<string>);
+
 export interface PhoenixRuntime {
     readonly platform: string;
     readonly gateway: Record<string, object | undefined>;
@@ -180,10 +182,13 @@ export interface PhoenixRuntime {
     readonly messageButtons?: {
         /**
          * Adds a button that copies text to the bar you get by hovering over a message. It is left out if `text` returns nothing.
+         * A function that it returns runs after a click.
          * `icon` is the name of one of Phoenix's icons, like "MagnifyingGlass"
          */
-        addCopy(options: { label: string; icon: string; text(messageId: string): string | undefined; }): Remover;
+        addCopy(options: { label: string; icon: string; text(messageId: string): CopyText | undefined; }): Remover;
     };
+    /** Always shows the buttons that need shift, except for "Delete". Missing if the loader doesn't know those of this Phoenix build */
+    showAllMessageButtons?(): Remover;
     /** Missing if the loader doesn't know the timers of this Phoenix build */
     disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
     /** Missing if the loader doesn't know the buttons above the direct messages in this Phoenix build */

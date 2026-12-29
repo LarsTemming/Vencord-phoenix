@@ -20,8 +20,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const { __hasEvents: hasEvents, __hasButtons: hasButtons, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasButtons", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasButtons: hasButtons, __hasShiftButtons: hasShiftButtons, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasButtons", "__hasShiftButtons", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -199,6 +199,12 @@
                 return () => native.hideCount(count, false);
             }
         },
+        ...hasShiftButtons && {
+            showAllMessageButtons() {
+                native.showAllButtons(true);
+                return () => native.showAllButtons(false);
+            }
+        },
         ...hasFolders && {
             plainFolderIcons() {
                 native.usePlainFolders(true);
@@ -263,14 +269,22 @@
         buttons(id, messageId) {
             const entries = copyButtons.flatMap(({ label, icon, text }) => {
                 try {
-                    const result = text(messageId);
-                    return typeof result === "string" ? [[label, icon, result]] : [];
+                    return text(messageId) === undefined ? [] : [[label, icon]];
                 } catch (e) {
                     log("error")(`[Loader] Could not add "${label}" to a message`, e);
                     return [];
                 }
             });
             native.reply(id, "replace", JSON.stringify(entries));
+        },
+        copy(messageId, label) {
+            const run = async () => {
+                let result = copyButtons.find(button => button.label === label)?.text(messageId);
+                if (typeof result === "function") result = await result();
+                if (typeof result !== "string") throw new TypeError("there is no text");
+                native.finishCopy(messageId, label, result);
+            };
+            run().catch(e => log("error")(`[Loader] "${label}" could not copy anything`, e));
         },
         translate(id, text, language) {
             const run = async () => {

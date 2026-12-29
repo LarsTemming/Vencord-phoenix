@@ -82,6 +82,7 @@ fn load(library: HMODULE) -> Result<(), String> {
     let features = engine::Features {
         events: events.is_ok(),
         buttons: bar.is_ok(),
+        shift_buttons: bar.as_ref().is_ok_and(|bar| bar.list_buttons.is_some()),
         timers: timers.is_ok(),
         counts: counts.is_ok(),
         folders: folders.is_ok(),

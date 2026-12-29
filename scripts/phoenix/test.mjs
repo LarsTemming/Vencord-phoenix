@@ -24,18 +24,23 @@ const { total, failures } = JSON.parse(await runInContext("runScenarios()", cont
 /** Runs the build in the loader's own `host.js`, to see what it does without the parts it can't reach */
 async function testHost() {
     const replies = [];
-    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, CustomRPC: true, CustomRPC_appID: "123456789012345678", CustomRPC_state: "Hi", ViewRaw: true, SilentMessageToggle: true, Translate: true, OnePingPerDM: true };
+    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, CustomRPC: true, CustomRPC_appID: "123456789012345678", CustomRPC_state: "Hi", ViewRaw: true, SilentMessageToggle: true, Translate: true, OnePingPerDM: true, ShowAllMessageButtons: true, CopyFileContents: true };
     const held = {};
     const hidden = {};
     const fetched = [];
     const translated = [];
     const activities = [];
+    const copied = [];
+    const errors = [];
     const sleeping = [];
     const native = {
-        ...Object.fromEntries(["log", "subscribe", "saveSettings", "saveStorage"].map(name => [name, () => { }])),
+        ...Object.fromEntries(["subscribe", "saveSettings", "saveStorage"].map(name => [name, () => { }])),
+        log: (level, text) => { if (level === "error") errors.push(text); },
         fetch: (id, url) => fetched.push([id, url]),
         sleep: id => sleeping.push(id),
         setActivity: (...activity) => activities.push(activity),
+        showAllButtons: isOn => { hidden.buttons = isOn; },
+        finishCopy: (...result) => copied.push(result),
         setTranslating: isOn => { hidden.translating = isOn; },
         finishTranslation: (...result) => translated.push(result),
         holdTimer: (timer, isHeld) => { held[timer] = isHeld; },
@@ -43,14 +48,14 @@ async function testHost() {
         usePlainFolders: isPlain => { hidden.folders = isPlain; },
         reply: (...reply) => replies.push(reply)
     };
-    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasButtons: true, __hasTimers: true, __hasCounts: true, __hasFolders: true, __hasTranslator: true });
+    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasButtons: true, __hasShiftButtons: true, __hasTimers: true, __hasCounts: true, __hasFolders: true, __hasTranslator: true });
     for (const file of ["../../native/phoenix/src/host.js", "../../dist/phoenix/vencord.js"]) {
         runInContext(readFileSync(resolve(import.meta.dirname, file), "utf-8"), host, { filename: file });
     }
 
-    deepEqual([held, hidden], [{ dmCall: true, guildAfk: true }, { friendRequests: true, folders: true, translating: true }]);
-    host.__host.reloadSettings(JSON.stringify({ ...settings, DisableCallIdle: false, NoPendingCount: false, PlainFolderIcon: false }));
-    deepEqual([held, hidden], [{ dmCall: false, guildAfk: false }, { friendRequests: false, folders: false, translating: true }]);
+    deepEqual([held, hidden], [{ dmCall: true, guildAfk: true }, { friendRequests: true, folders: true, buttons: true, translating: true }]);
+    host.__host.reloadSettings(JSON.stringify({ ...settings, DisableCallIdle: false, NoPendingCount: false, PlainFolderIcon: false, ShowAllMessageButtons: false }));
+    deepEqual([held, hidden], [{ dmCall: false, guildAfk: false }, { friendRequests: false, folders: false, buttons: false, translating: true }]);
 
     host.__host.settle(sleeping[0], "{}");
     await new Promise(done => setImmediate(done));
@@ -61,11 +66,29 @@ async function testHost() {
     host.__host.event(1, "MESSAGE_CREATE", JSON.stringify(message));
     host.__host.buttons(2, "2");
     host.__host.buttons(3, "3");
-    const copies = [["Copy Raw Content", "Text", "hi"], ["Copy Message JSON", "AngleBrackets", JSON.stringify(message, null, 4)]];
+    const copies = [["Copy Raw Content", "Text"], ["Copy Message JSON", "AngleBrackets"]];
     deepEqual(replies, [[1, "send", undefined], [2, "replace", JSON.stringify(copies)], [3, "replace", "[]"]]);
 
-    host.__host.request(4, "POST", "/channels/1/messages", '{"content":"hi"}');
     const wait = () => new Promise(done => setImmediate(done));
+    host.__host.copy("2", "Copy Raw Content");
+    await wait();
+    deepEqual(copied, [["2", "Copy Raw Content", "hi"]]);
+    // It's not there for a message that Vencord doesn't know
+    host.__host.copy("3", "Copy Raw Content");
+    await wait();
+    deepEqual([copied.length, errors.length], [1, 1]);
+
+    const file = { url: "https://cdn.discordapp.com/a.txt", filename: "a.txt", size: 2 };
+    host.__host.event(1, "MESSAGE_CREATE", JSON.stringify({ ...message, id: "4", attachments: [file] }));
+    replies.pop();
+    host.__host.copy("4", "Copy File Contents");
+    await wait();
+    deepEqual([fetched.at(-1)[1], copied.length], [file.url, 1]);
+    host.__host.settle(fetched.at(-1)[0], JSON.stringify({ status: 200, text: "\uFEFFhé" }));
+    await wait();
+    deepEqual(copied.at(-1), ["4", "Copy File Contents", "hé"]);
+
+    host.__host.request(4, "POST", "/channels/1/messages", '{"content":"hi"}');
     await wait();
     deepEqual(replies.at(-1), [4, "replace", '{"content":"hi","flags":4096}']);
 

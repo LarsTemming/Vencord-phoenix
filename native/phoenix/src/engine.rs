@@ -20,7 +20,7 @@ use std::{
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::{Value, json};
 
-use crate::{activity, events::SUBSCRIBED, files, timers, translate, tweaks};
+use crate::{activity, events::SUBSCRIBED, files, hover_bar, timers, translate, tweaks};
 
 const SETTINGS: &str = "settings.json";
 const STORAGE: &str = "storage.json";
@@ -57,6 +57,11 @@ enum Event {
     Buttons {
         message: String,
         reply: Sender<Verdict>,
+    },
+    /// Someone clicked on a button that copies something
+    Copy {
+        message: String,
+        label: String,
     },
     /// Someone clicked on "Translate" for a message
     Translate {
@@ -131,13 +136,20 @@ pub fn handle_event(name: &str, payload: &str) -> Verdict {
     })
 }
 
-/// Labels, icons and texts of the buttons that plugins have for a message, as JSON.
+/// Labels and icons of the buttons that plugins have for a message, as JSON.
 pub fn message_buttons(message: u64) -> Option<String> {
     let (reply, verdict) = channel();
     EVENTS.get()?.send(Event::Buttons { message: message.to_string(), reply }).ok()?;
     match verdict.recv_timeout(BUTTONS_TIMEOUT) {
         Ok(Verdict::Replace(entries)) => Some(entries),
         _ => None,
+    }
+}
+
+/// Asks a plugin for what its button copies, which it gives to `hover_bar::finish_copy`.
+pub fn copy(message: u64, label: &str) {
+    if let Some(events) = EVENTS.get() {
+        let _ = events.send(Event::Copy { message: message.to_string(), label: label.into() });
     }
 }
 
@@ -174,6 +186,8 @@ fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             }
         })?,
     )?;
+    native.set("showAllButtons", Function::new(ctx.clone(), hover_bar::show_all)?)?;
+    native.set("finishCopy", Function::new(ctx.clone(), hover_bar::finish_copy)?)?;
     native.set("setTranslating", Function::new(ctx.clone(), translate::set_on)?)?;
     native.set("finishTranslation", Function::new(ctx.clone(), translate::finish)?)?;
     native.set("setActivity", Function::new(ctx.clone(), activity::set)?)?;
@@ -272,6 +286,7 @@ impl Engine {
                     REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
                     self.call("buttons", (next_id, message));
                 }
+                Ok(Event::Copy { message, label }) => self.call("copy", (message, label)),
                 Ok(Event::Translate { id, text, language }) => self.call("translate", (id, text, language)),
                 Ok(Event::Settle { id, result }) => self.call("settle", (id, result)),
                 Err(RecvTimeoutError::Timeout) => {
@@ -301,6 +316,7 @@ impl Engine {
 pub struct Features {
     pub events: bool,
     pub buttons: bool,
+    pub shift_buttons: bool,
     pub timers: bool,
     pub counts: bool,
     pub folders: bool,
@@ -329,6 +345,7 @@ pub fn start(bundle: String, features: Features) -> Result<(), String> {
                 ctx.globals().set("__storage", files::read(STORAGE).unwrap_or_default())?;
                 ctx.globals().set("__hasEvents", features.events)?;
                 ctx.globals().set("__hasButtons", features.buttons)?;
+                ctx.globals().set("__hasShiftButtons", features.shift_buttons)?;
                 ctx.globals().set("__hasTimers", features.timers)?;
                 ctx.globals().set("__hasCounts", features.counts)?;
                 ctx.globals().set("__hasFolders", features.folders)?;
