@@ -5,7 +5,8 @@
  */
 
 // The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `ui` and `commands` are
-// missing, because the loader has no hooks for those parts of Phoenix yet. `menus` is there if it found them
+// missing, because the loader has no hooks for those parts of Phoenix yet. `menus` and
+// `disableCallIdle` are there if it found them
 
 (() => {
     const native = globalThis.__native;
@@ -19,8 +20,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const { __hasEvents: hasEvents, __hasMenus: hasMenus } = globalThis;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasMenus: hasMenus, __hasTimers: hasTimers } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus", "__hasTimers"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -180,6 +181,12 @@
             requestRestart: () => log("info")("[Loader] Restart Discord to apply this setting")
         },
         messages: { onSend: hook => addTo(sendHooks, hook) },
+        ...hasTimers && {
+            disableCallIdle(timer) {
+                native.holdTimer(timer, true);
+                return () => native.holdTimer(timer, false);
+            }
+        },
         ...hasMenus && { menus: { addMessageCopy: options => addTo(messageCopies, options) } },
         discord: { onRequest: (filter, handler) => addTo(requestHooks, { filter, handler }) }
     };

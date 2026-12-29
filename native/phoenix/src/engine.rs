@@ -20,7 +20,7 @@ use std::{
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::{Value, json};
 
-use crate::{events::SUBSCRIBED, files};
+use crate::{events::SUBSCRIBED, files, timers};
 
 const SETTINGS: &str = "settings.json";
 const STORAGE: &str = "storage.json";
@@ -148,6 +148,8 @@ fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             }
         })?,
     )?;
+    native
+        .set("holdTimer", Function::new(ctx.clone(), |timer: String, is_held: bool| timers::hold(&timer, is_held))?)?;
     native.set(
         "sleep",
         Function::new(ctx.clone(), |id: u32, ms: f64| {
@@ -267,7 +269,14 @@ impl Engine {
     }
 }
 
-pub fn start(bundle: String, has_events: bool, has_menus: bool) -> Result<(), String> {
+/// The parts of Phoenix that were found, which plugins can use.
+pub struct Features {
+    pub events: bool,
+    pub menus: bool,
+    pub timers: bool,
+}
+
+pub fn start(bundle: String, features: Features) -> Result<(), String> {
     let (events, receiver) = channel();
     let (started, result) = channel();
 
@@ -287,8 +296,9 @@ pub fn start(bundle: String, has_events: bool, has_menus: bool) -> Result<(), St
                 ctx.globals().set("__native", native_functions(ctx)?)?;
                 ctx.globals().set("__settings", files::read(SETTINGS).unwrap_or_default())?;
                 ctx.globals().set("__storage", files::read(STORAGE).unwrap_or_default())?;
-                ctx.globals().set("__hasEvents", has_events)?;
-                ctx.globals().set("__hasMenus", has_menus)?;
+                ctx.globals().set("__hasEvents", features.events)?;
+                ctx.globals().set("__hasMenus", features.menus)?;
+                ctx.globals().set("__hasTimers", features.timers)?;
                 ctx.eval::<(), _>(include_str!("host.js"))
             });
             engine.run("vencord.js", |ctx| ctx.eval::<(), _>(bundle));

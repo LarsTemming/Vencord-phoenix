@@ -33,12 +33,13 @@ const menuPlugins = [copyUserURLs, viewIcons, viewRaw];
 
 const commandPlugins = [customCommands, friendInvites];
 
-const interfacePlugins = [disableCallIdle, noPendingCount, plainFolderIcon, unsuppressEmbeds];
+const interfacePlugins = [noPendingCount, plainFolderIcon, unsuppressEmbeds];
 
 initPlugins([
     ...requestPlugins,
     ...phoenix.gateway.messageDelete ? eventPlugins : [],
     ...phoenix.menus ? menuPlugins : [],
+    ...phoenix.disableCallIdle ? [disableCallIdle] : [],
     ...phoenix.commands ? commandPlugins : [],
     ...phoenix.ui ? interfacePlugins : []
 ].sort((a, b) => a.name.localeCompare(b.name)));

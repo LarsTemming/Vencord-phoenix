@@ -38,6 +38,7 @@ These work, because all they need is the requests Phoenix sends to Discord and t
 | Plugin | Differences from regular Vencord |
 | --- | --- |
 | ClearURLs | None, this runs the same source file |
+| DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
 | NoReplyMention | Always disables the ping. No user or role lists, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
@@ -67,7 +68,7 @@ MessageLogger works by turning deletes into edits before Phoenix sees them, so i
 These are ported, but stay off until the loader can reach more of Phoenix:
 
 - Slash commands: CustomCommands, FriendInvites
-- Its interface: DisableCallIdle, NoPendingCount, PlainFolderIcon, UnsuppressEmbeds
+- Its interface: NoPendingCount, PlainFolderIcon, UnsuppressEmbeds
 
 ## How the loader works
 
@@ -76,6 +77,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, only MessageLogger stops working.
 - The submenu for messages is Discord's own "Message Details", which normally only shows up for messages with emojis. The loader finds the functions that make it by the texts in them, and adds to its list. If anything is different, only the plugins that need it are missing.
+- Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.

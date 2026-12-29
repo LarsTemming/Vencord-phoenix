@@ -111,6 +111,7 @@ const runtime = (() => {
             },
             list: () => [...mock.commands.values()]
         },
+        disableCallIdle: tweak,
         menus: { addMessageCopy: options => add(mock.messageCopies, options) },
         ui: {
             addComposerButton: button => add(mock.buttons, button),
@@ -118,7 +119,6 @@ const runtime = (() => {
             addMessageAction: action => add(mock.actions, action),
             toast: text => { mock.toasts.push(text); },
             hideCount: tweak,
-            disableCallIdle: tweak,
             plainFolderIcons: () => tweak("folders")
         }
     };

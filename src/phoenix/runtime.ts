@@ -134,6 +134,8 @@ export interface PhoenixRuntime {
         /** Adds text to copy to the Vencord submenu of messages. It is left out if `text` returns nothing */
         addMessageCopy(options: { label: string; text(messageId: string): string | undefined; }): Remover;
     };
+    /** Missing if the loader doesn't know the timers of this Phoenix build */
+    disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
     /** Missing until the loader can change the rest of Phoenix's interface */
     readonly ui: {
         addComposerButton(options: { icon: string; label: string; tint?: number; onPress(ctx: UiContext): void; }): ComposerButton;
@@ -150,7 +152,6 @@ export interface PhoenixRuntime {
 
         // Missing on some Phoenix builds and platforms
         hideCount?(count: "friendRequests" | "messageRequests"): Remover;
-        disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
         plainFolderIcons?(): Remover;
     };
 }

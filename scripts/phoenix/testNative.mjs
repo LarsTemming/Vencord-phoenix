@@ -208,9 +208,9 @@ try {
     await sleep(2500);
     check(await request(...Typing), received(...Typing));
 
-    // The stand-in has no settings or menus to add Vencord to
+    // The stand-in has no settings, menus or timers to add Vencord to
     const problems = readLog().match(/ (error|warn) .*/g) ?? [];
-    check(problems.filter(line => !/Vencord is not in Discord's settings|Plugins can't use menus/.test(line)), []);
+    check(problems.filter(line => !/Vencord is not in Discord's settings|Plugins can't use (menus|timers)/.test(line)), []);
     await testBackground();
     console.log(`${checks} native checks passed`);
 } catch (e) {

@@ -6,7 +6,7 @@
 
 //! The part of Vencord that runs inside Discord Phoenix. It runs `vencord.js` in QuickJS and lets it see, change and
 //! block the requests Phoenix sends to Discord's API, see and change the events Discord
-//! sends back, and add to the menu of messages.
+//! sends back, add to the menu of messages, and hold the timers that end calls.
 
 mod codec;
 mod engine;
@@ -20,6 +20,7 @@ mod requests;
 #[allow(dead_code)]
 mod settings;
 mod shared;
+mod timers;
 
 use std::{sync::Once, thread};
 
@@ -53,24 +54,32 @@ pub extern "system" fn vencord_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -
 fn load(library: HMODULE) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let folder = files::folder(library);
-    let (requests, events, menus, page) = thread::scope(|scope| {
+    let (requests, events, menus, timers, page) = thread::scope(|scope| {
         let events = scope.spawn(|| events::find(&program));
         let menus = scope.spawn(|| menus::find(&program));
+        let timers = scope.spawn(|| timers::find(&program));
         let page = scope.spawn(|| page::find(&program));
         let requests = requests::find(&program);
         (
             requests,
             events.join().unwrap_or_else(|_| Err("the search failed".into())),
             menus.join().unwrap_or_else(|_| Err("the search failed".into())),
+            timers.join().unwrap_or_else(|_| Err("the search failed".into())),
             page.join().unwrap_or_else(|_| Err("the search failed".into())),
         )
     });
 
-    engine::start(files::read_bundle(&folder)?, events.is_ok(), menus.is_ok())?;
+    let features = engine::Features { events: events.is_ok(), menus: menus.is_ok(), timers: timers.is_ok() };
+    engine::start(files::read_bundle(&folder)?, features)?;
     let hooks = requests::install(&requests?)?;
     let mut hooked = format!("{hooks} request function(s)");
     // Most plugins still work without these
-    for (what, result) in [("events", events.and_then(events::install)), ("menus", menus.and_then(menus::install))] {
+    let others = [
+        ("events", events.and_then(events::install)),
+        ("menus", menus.and_then(menus::install)),
+        ("timers", timers.and_then(timers::install)),
+    ];
+    for (what, result) in others {
         match result {
             Ok(()) => hooked += &format!(", {what}"),
             Err(error) => files::log("warn", &format!("[Loader] Plugins can't use {what}: {error}")),

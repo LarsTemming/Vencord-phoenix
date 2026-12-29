@@ -24,16 +24,22 @@ const { total, failures } = JSON.parse(await runInContext("runScenarios()", cont
 /** Runs the build in the loader's own `host.js`, to see what it does without the parts it can't reach */
 function testHost() {
     const replies = [];
-    const settings = { ViewRaw: true, SilentMessageToggle: true };
+    const settings = { DisableCallIdle: true, ViewRaw: true, SilentMessageToggle: true };
+    const held = {};
     const native = {
         ...Object.fromEntries(["log", "subscribe", "saveSettings", "saveStorage"].map(name => [name, () => { }])),
         fetch: () => { },
+        holdTimer: (timer, isHeld) => { held[timer] = isHeld; },
         reply: (...reply) => replies.push(reply)
     };
-    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasMenus: true });
+    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasMenus: true, __hasTimers: true });
     for (const file of ["../../native/phoenix/src/host.js", "../../dist/phoenix/vencord.js"]) {
         runInContext(readFileSync(resolve(import.meta.dirname, file), "utf-8"), host, { filename: file });
     }
+
+    deepEqual(held, { dmCall: true, guildAfk: true });
+    host.__host.reloadSettings(JSON.stringify({ ...settings, DisableCallIdle: false }));
+    deepEqual(held, { dmCall: false, guildAfk: false });
 
     const message = { id: "2", channel_id: "1", content: "hi", author: { id: "5", username: "someone" } };
     host.__host.event(1, "MESSAGE_CREATE", JSON.stringify(message));

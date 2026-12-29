@@ -234,13 +234,18 @@ impl Program {
     pub fn code(&self, address: usize, length: usize) -> Option<&[u8]> {
         Image::parse(&self.0)?.code(address, length)
     }
+
+    /// The code of the function that starts at an address.
+    pub fn function(&self, start: usize) -> Option<&[u8]> {
+        Image::parse(&self.0)?.function(start)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, menus, page, requests};
+    use crate::{events, menus, page, requests, timers};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -254,12 +259,14 @@ mod tests {
                     let events = events::find(&path);
                     let menus = menus::find(&path);
                     let page = page::find(&path);
+                    let timers = timers::find(&path);
                     println!("{}: requests {requests:x?}, events {events:x?}", path.display());
-                    println!("{menus:x?}\n{page:x?}");
+                    println!("{menus:x?}\n{page:x?}\ntimers {timers:x?}");
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
                     menus.unwrap();
                     page.unwrap();
+                    timers.unwrap();
                 }
             }
         }
