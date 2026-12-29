@@ -170,7 +170,7 @@ const scenarios = (() => {
             equal(mock.activities.MusicRichPresence, shown);
             equal(mock.fetched.at(-2).endsWith(encodeURIComponent('artist:"Artist" AND recording:"So\\"ng" AND release:"Album"')), true);
 
-            equal(/^\w+\/\d+\.\d+/.test(mock.userAgent), true);
+            equal(/^\w+\/[\d.]+ \( https:\S+ \)$/.test(mock.userAgent), true);
 
             // The same track isn't looked up again
             const count = mock.fetched.length;

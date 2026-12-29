@@ -18,8 +18,8 @@ const logger = new Logger("MusicRichPresence");
 // The same as the regular plugin
 const DISCORD_APP_ID = "1108588077900898414";
 const LASTFM_PLACEHOLDER_IMAGE_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
-// ListenBrainz and MusicBrainz turn away programs that don't say their name and version
-const USER_AGENT = "VencordPhoenix/0.1.0";
+// ListenBrainz and MusicBrainz want to know the name and version of a program, and where to reach its makers
+const USER_AGENT = "VencordPhoenix/0.1.0 ( https://github.com/LarsTemming/Vencord-phoenix )";
 const UPDATE_INTERVAL = 16_000;
 
 interface Track {
