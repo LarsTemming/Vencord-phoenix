@@ -130,13 +130,7 @@ struct OpenTable {
     call: OpenPage,
 }
 
-/// What Discord passes along when it makes the row of Developer Mode
-#[derive(Clone, Copy)]
-struct Look {
-    first: usize,
-    theme: Pointer,
-}
-
+/// What Discord passes along when it adds the row of Developer Mode. These are references, so other rows can use them too.
 #[derive(Clone, Copy)]
 struct Search {
     context: Pointer,
@@ -150,7 +144,7 @@ thread_local! {
     static IS_BUILDING: Cell<bool> = const { Cell::new(false) };
     /// The Developer page that was opened as Vencord's
     static VIEW: Cell<Option<ViewId>> = const { Cell::new(None) };
-    static LOOK: Cell<Option<Look>> = const { Cell::new(None) };
+    static THEME: Cell<Pointer> = const { Cell::new(null_mut()) };
     static SEARCH: Cell<Option<Search>> = const { Cell::new(None) };
     static MESSAGE: Cell<*const Message> = const { Cell::new(null()) };
 }
@@ -281,7 +275,8 @@ struct RowTitle {
 
 #[repr(C)]
 struct RowDetails {
-    first: usize,
+    /// Another element to show in the row, which then owns it, or null
+    extra: Pointer,
     description: Text,
 }
 
@@ -385,7 +380,7 @@ fn redraw(page: &Page, app: Pointer) {
 
 unsafe extern "C-unwind" fn on_build(state: Pointer, context: *const ViewContext, c: Pointer, d: Pointer) -> Pointer {
     if page().is_some() {
-        LOOK.set(None);
+        THEME.set(null_mut());
         SEARCH.set(None);
         IS_BUILDING.set(VIEW.get() == Some(unsafe { (*context).view }));
     }
@@ -408,7 +403,7 @@ unsafe extern "C-unwind" fn on_row(
     if IS_BUILDING.get() {
         let id = unsafe { &*id };
         if id.length == MODEL.len() && unsafe { std::slice::from_raw_parts(id.data, id.length) } == MODEL.as_bytes() {
-            LOOK.set(Some(Look { first: unsafe { (*details).first }, theme }));
+            THEME.set(theme);
         }
     }
     unsafe { row()(id, title, a, b, details, is_on, is_disabled, theme) }
@@ -455,14 +450,13 @@ unsafe extern "C-unwind" fn on_switch(
 }
 
 /// Makes a row, or nothing if the search hides it.
-fn make_row(item: &Row, is_on: bool, look: Look, search: Search) -> Pointer {
+fn make_row(item: &Row, is_on: bool, theme: Pointer, search: Search) -> Pointer {
     let make = |anchor: &'static str| unsafe {
         let mut id = RowId { data: item.key.as_ptr(), length: item.key.len(), kind: 0, unused: 0 };
         let mut title = RowTitle { title: Text::new(item.title), label: Text::NONE };
-        let mut details = RowDetails { first: look.first, description: Text::new(item.description) };
+        let mut details = RowDetails { extra: null_mut(), description: Text::new(item.description) };
         MESSAGE.set(if is_on { item.turn_off } else { item.turn_on });
-        let element =
-            row()(&mut id, &mut title, 0xffff, 0, &mut details, is_on.into(), item.is_required.into(), look.theme);
+        let element = row()(&mut id, &mut title, 0xffff, 0, &mut details, is_on.into(), item.is_required.into(), theme);
         MESSAGE.set(null());
         wrap()(search.context, anchor.as_ptr(), anchor.len(), element, search.arguments[0], search.arguments[1])
     };
@@ -471,7 +465,10 @@ fn make_row(item: &Row, is_on: bool, look: Look, search: Search) -> Pointer {
 }
 
 fn make_rows(page: &Page) -> Vec<Pointer> {
-    let (Some(look), Some(search)) = (LOOK.get(), SEARCH.get()) else { return Vec::new() };
+    let (theme, Some(search)) = (THEME.get(), SEARCH.get()) else { return Vec::new() };
+    if theme.is_null() {
+        return Vec::new();
+    }
     let Ok(mut values) = page.values.lock() else { return Vec::new() };
     if values.1.elapsed() >= RELOAD_INTERVAL {
         values.0.reload();
@@ -481,9 +478,9 @@ fn make_rows(page: &Page) -> Vec<Pointer> {
     let mut elements = Vec::new();
     for item in &page.rows {
         let is_on = item.is_required || values.0.is_on(item.key, item.is_on_by_default);
-        elements.push(make_row(item, is_on, look, search));
+        elements.push(make_row(item, is_on, theme, search));
         for option in item.options.iter().filter(|_| is_on) {
-            elements.push(make_row(option, values.0.is_on(option.key, option.is_on_by_default), look, search));
+            elements.push(make_row(option, values.0.is_on(option.key, option.is_on_by_default), theme, search));
         }
     }
     elements.retain(|element| !element.is_null());

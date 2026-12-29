@@ -21,6 +21,8 @@ thread_local! {
     static NOTIFIED: Cell<usize> = const { Cell::new(0) };
     static RECEIVED: Cell<usize> = const { Cell::new(0) };
     static ELEMENTS: Cell<isize> = const { Cell::new(0) };
+    /// Extra elements that were made for a row, but don't belong to one yet
+    static EXTRAS: RefCell<Vec<Pointer>> = const { RefCell::new(Vec::new()) };
 }
 
 struct Element {
@@ -113,7 +115,13 @@ unsafe extern "C-unwind" fn fake_row(
     theme: Pointer,
 ) -> Pointer {
     unsafe {
-        assert_eq!((a, b, (*id).kind, (*details).first, theme as usize), (0xffff, 0, 0, 7, 8));
+        assert_eq!((a, b, (*id).kind, theme as usize), (0xffff, 0, 0, 8));
+        let extra = (*details).extra;
+        if !extra.is_null() {
+            let owned =
+                EXTRAS.with_borrow_mut(|extras| extras.iter().position(|&e| e == extra).map(|i| extras.remove(i)));
+            assert!(owned.is_some(), "an extra element belongs to one row");
+        }
         assert_eq!((*title).label.kind as u8, 0xff);
         let message = allocate(40).unwrap().cast::<Message>();
         (*message).strong = Cell::new(1);
@@ -196,7 +204,9 @@ unsafe extern "C-unwind" fn fake_build(
     let mut list = RawVec { capacity: 2, data: allocate(16).unwrap(), length: 0 };
     let mut id = RowId { data: MODEL.as_ptr(), length: MODEL.len(), kind: 0, unused: 0 };
     let mut title = RowTitle { title: Text::new("Developer Mode"), label: Text::NONE };
-    let mut details = RowDetails { first: 7, description: Text::new("Shows IDs") };
+    let extra = 7 as Pointer;
+    EXTRAS.with_borrow_mut(|extras| extras.push(extra));
+    let mut details = RowDetails { extra, description: Text::new("Shows IDs") };
     unsafe {
         let element = fake_row(&mut id, &mut title, 0xffff, 0, &mut details, 0, 0, 8 as Pointer);
         let element = fake_wrap(4 as Pointer, MODEL_ID.as_ptr(), MODEL_ID.len(), element, 5 as Pointer, 6 as Pointer);
