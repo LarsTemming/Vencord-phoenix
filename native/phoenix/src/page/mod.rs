@@ -54,6 +54,10 @@ const OPENED_VIEW: usize = 16;
 /// The switch above the plugins. Its name in `settings.json` can't be one of a plugin.
 const EXPLAIN: &str = "Vencord_explainPlugins";
 
+/// How Discord shows the descriptions of its switches
+const DESCRIPTION_STYLE: u16 = 15;
+const DESCRIPTION_COLOR: u32 = 2;
+
 const RELOAD_INTERVAL: Duration = Duration::from_secs(1);
 
 type Pointer = *mut c_void;
@@ -296,8 +300,9 @@ struct RowTitle {
 
 #[repr(C)]
 struct RowDetails {
-    /// Another element to show in the row, which then owns it, or null
+    /// The element with the description, which the row then owns, or null
     extra: Pointer,
+    /// Only for screen readers
     description: Text,
 }
 
@@ -471,12 +476,27 @@ unsafe extern "C-unwind" fn on_switch(
     unsafe { switch()(id, label, options, is_on, is_disabled, message, table, theme) }
 }
 
+fn make_description(page: &Page, text: &'static str, theme: Pointer) -> Pointer {
+    let Some(offset) = page.found.description else { return null_mut() };
+    let make: unsafe extern "C-unwind" fn(u16, u32, u32, *mut Text, Pointer) -> Pointer =
+        unsafe { transmute(page.base + offset) };
+    unsafe { make(DESCRIPTION_STYLE, DESCRIPTION_COLOR, 0, &mut Text::new(text), theme) }
+}
+
 /// Makes a row, or nothing if the search hides it.
-fn make_row(item: &Row, description: &'static str, is_on: bool, theme: Pointer, search: Search) -> Pointer {
+fn make_row(
+    page: &Page,
+    item: &Row,
+    description: &'static str,
+    is_on: bool,
+    theme: Pointer,
+    search: Search,
+) -> Pointer {
     let make = |anchor: &'static str| unsafe {
         let mut id = RowId { data: item.key.as_ptr(), length: item.key.len(), kind: 0, unused: 0 };
         let mut title = RowTitle { title: Text::new(item.title), label: Text::NONE };
-        let mut details = RowDetails { extra: null_mut(), description: Text::new(description) };
+        let mut details =
+            RowDetails { extra: make_description(page, description, theme), description: Text::new(description) };
         MESSAGE.set(if is_on { item.turn_off } else { item.turn_on });
         let element = row()(&mut id, &mut title, 0xffff, 0, &mut details, is_on.into(), item.is_required.into(), theme);
         MESSAGE.set(null());
@@ -497,8 +517,8 @@ fn make_rows(page: &Page) -> Vec<Pointer> {
         values.1 = Instant::now();
     }
 
-    let make = |item: &Row, description, is_on| make_row(item, description, is_on, theme, search);
-    let is_explained = values.0.is_on(EXPLAIN, false);
+    let make = |item: &Row, description, is_on| make_row(page, item, description, is_on, theme, search);
+    let is_explained = values.0.is_on(EXPLAIN, page.explain.is_on_by_default);
     let explain = make(&page.explain, page.explain.description, is_explained);
     // Discord's own search hides rows too
     let has_search = !explain.is_null();
@@ -622,6 +642,9 @@ pub fn install(found: Found, folder: &Path) -> Result<(), String> {
         (found.receive, on_receive as Pointer, &receive::ORIGINAL),
     ];
 
+    if found.description.is_none() {
+        files::log("warn", "[Loader] The plugins in Discord's settings have no descriptions, because those changed");
+    }
     if found.cards.is_none() {
         files::log(
             "warn",
@@ -630,7 +653,7 @@ pub fn install(found: Found, folder: &Path) -> Result<(), String> {
     }
     let rows = read_plugins(folder)?.iter().map(Row::for_plugin).collect();
     let description = "Shows how every plugin on this page works, instead of a short description.".to_owned();
-    let explain = Row::new(EXPLAIN, "Explain what each plugin does".to_owned(), description, false);
+    let explain = Row::new(EXPLAIN, "Explain what each plugin does".to_owned(), description, true);
     let values = Mutex::new((Values::read(), Instant::now()));
     let developer = unsafe { ((base + found.open_table) as *const OpenTable).read() };
     let ours = OpenTable { call: open_page, ..developer };

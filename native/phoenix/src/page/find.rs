@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     DEVELOPER, OPENED_VIEW, PAGE,
-    find_cards::{APP, Cards, SEARCH_PARENT, find_cards},
+    find_cards::{APP, Cards, SEARCH_PARENT, find_cards, find_description},
 };
 use crate::locate::{Image, Program, call, decode, function, loaded};
 
@@ -54,6 +54,8 @@ pub struct Found {
     pub receive: usize,
     /// `fn(app, id, generation)`, draws a view again
     pub notify: usize,
+    /// `fn(style, color, _, text, theme) -> element`. Without this, the rows only have titles.
+    pub description: Option<usize>,
     /// Without these, the page is a plain list
     pub cards: Option<Cards>,
 }
@@ -353,6 +355,7 @@ fn search(image: &Image) -> Result<Found, &'static str> {
     let (insert, open_table) = find_open(image).ok_or("the list of pages")?;
     let notify = find_notify(image).ok_or("how to draw a page again")?;
 
+    let description = find_description(image, &build_code);
     let cards = using(&[&app]).zip(using(&[&apps])).and_then(|(app, apps)| find_cards(image, app, apps));
 
     Ok(Found {
@@ -372,6 +375,7 @@ fn search(image: &Image) -> Result<Found, &'static str> {
         drop_element: rows.drop_element,
         receive,
         notify,
+        description,
         cards,
     })
 }

@@ -29,7 +29,7 @@ If Discord crashes, or you close it while it doesn't respond, Vencord pauses: Di
 
 Plugins and options that are switches are in Discord's own settings, on the page **Plugins** under **Vencord**. The settings window has all options.
 
-Every plugin there has its own card with what it does, and the search box at the top finds plugins by name, description or option. To see more about how to use them, turn on **Explain what each plugin does** at the top of that page, or open **What does this do?** below a plugin in the settings window.
+Every plugin there has its own card that explains what it does, and the search box at the top finds plugins by name, description or option. For short descriptions, turn off **Explain what each plugin does** at the top of that page. In the settings window, open **What does this do?** below a plugin.
 
 Both edit `%LOCALAPPDATA%\VencordPhoenix\settings.json`. You can also edit that file yourself. Changes apply when it is saved. `vencord.log` in the same folder shows what Vencord is doing.
 

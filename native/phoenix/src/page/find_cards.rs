@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use iced_x86::{Code, Instruction, Mnemonic, OpKind, Register};
 use serde::{Deserialize, Serialize};
 
-use super::cards::SEARCH_BOX_SIZE;
+use super::{DESCRIPTION_COLOR, DESCRIPTION_STYLE, cards::SEARCH_BOX_SIZE};
 use crate::locate::{Image, call, function, loaded};
 
 pub const APP: &str = "authed-app-row";
@@ -86,6 +86,20 @@ fn color(code: &[Instruction]) -> Option<usize> {
 
 fn numbers(code: &[Instruction]) -> impl Iterator<Item = u64> {
     code.iter().filter(|i| i.code() == Code::Mov_r64_imm64).map(|i| i.immediate64())
+}
+
+/// The Developer page has a normal switch with a description. This finds what makes the element for that description.
+pub fn find_description(image: &Image, page: &[Instruction]) -> Option<usize> {
+    let switch = page[position(image, page, "set-application-test-mode")?..].iter().find_map(call)?;
+    let code = function(image, switch)?;
+    let is_style = |i: &Instruction| i.op0_register() == Register::CX && i.immediate(1) == u64::from(DESCRIPTION_STYLE);
+    let is_color =
+        |i: &Instruction| i.op0_register() == Register::EDX && i.immediate(1) == u64::from(DESCRIPTION_COLOR);
+    let index = code.windows(2).position(|pair| {
+        let has_numbers = pair[0].code() == Code::Mov_r16_imm16 && pair[1].code() == Code::Mov_r32_imm32;
+        has_numbers && is_style(&pair[0]) && is_color(&pair[1])
+    })?;
+    code[index..].iter().take(3).find_map(call)
 }
 
 pub fn find_cards(image: &Image, app: usize, page: usize) -> Option<Cards> {

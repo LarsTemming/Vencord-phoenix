@@ -162,11 +162,14 @@ unsafe extern "C-unwind" fn fake_row(
 ) -> Pointer {
     unsafe {
         assert_eq!((a, b, (*id).kind, theme as usize), (0xffff, 0, 0, COLORS.as_ptr() as usize));
-        let extra = (*details).extra;
+        let mut extra = (*details).extra;
+        let mut visible = String::new();
         if !extra.is_null() {
             let owned =
                 EXTRAS.with_borrow_mut(|extras| extras.iter().position(|&e| e == extra).map(|i| extras.remove(i)));
             assert!(owned.is_some(), "an extra element belongs to one row");
+            visible.clone_from(&(*extra.cast::<Element>()).title);
+            fake_drop(&mut extra);
         }
         assert_eq!((*title).label.kind as u8, 0xff);
         let message = allocate(40).unwrap().cast::<Message>();
@@ -181,8 +184,25 @@ unsafe extern "C-unwind" fn fake_row(
             &DISCORD_TABLE,
             theme,
         );
+        // Discord only shows the element. The other text is for screen readers.
+        assert_eq!((*element.cast::<Element>()).description, visible);
         black_box(element)
     }
+}
+
+#[inline(never)]
+unsafe extern "C-unwind" fn fake_description(
+    style: u16,
+    color: u32,
+    unused: u32,
+    text: *mut Text,
+    theme: Pointer,
+) -> Pointer {
+    black_box(unused);
+    assert_eq!((style, color, theme as usize), (15, 2, COLORS.as_ptr() as usize));
+    let element = Element::make(Part::Text, unsafe { read(&*text) }).give();
+    EXTRAS.with_borrow_mut(|extras| extras.push(element));
+    element
 }
 
 #[inline(never)]
@@ -331,8 +351,8 @@ unsafe extern "C-unwind" fn fake_build(
     let mut list = RawVec { capacity: 2, data: allocate(16).unwrap(), length: 0 };
     let mut id = RowId { data: MODEL.as_ptr(), length: MODEL.len(), kind: 0, unused: 0 };
     let mut title = RowTitle { title: Text::new("Developer Mode"), label: Text::NONE };
-    let extra = 7 as Pointer;
-    EXTRAS.with_borrow_mut(|extras| extras.push(extra));
+    let theme = COLORS.as_ptr().cast_mut().cast();
+    let extra = unsafe { fake_description(15, 2, 0, &mut Text::new("Shows IDs"), theme) };
     let mut details = RowDetails { extra, description: Text::new("Shows IDs") };
     unsafe {
         let element = fake_row(&mut id, &mut title, 0xffff, 0, &mut details, 0, 0, COLORS.as_ptr().cast_mut().cast());
@@ -408,6 +428,7 @@ fn draw<T>(check: impl FnOnce(&[&Element]) -> T) -> T {
         let result = check(&(*page.cast::<Element>()).children());
         fake_drop(&mut page);
         assert_eq!(ELEMENTS.get(), 0, "everything is freed once");
+        assert!(EXTRAS.with_borrow(Vec::is_empty), "every description is in a row");
         result
     }
 }
@@ -510,6 +531,7 @@ fn adds_a_page() {
         drop_element: offset(fake_drop as Pointer),
         receive: offset(fake_receive as Pointer),
         notify: offset(fake_notify as Pointer),
+        description: Some(offset(fake_description as Pointer)),
         cards: Some(Cards {
             element: offset(fake_element as Pointer),
             space: offset(fake_space as Pointer),
@@ -553,27 +575,28 @@ fn adds_a_page() {
     };
     assert_eq!(
         titles(),
-        rows(&[("Explain what each plugin does", false), ("First", false), ("Second", true), ("Third", true)])
+        rows(&[("Explain what each plugin does", true), ("First", false), ("Second", true), ("Third", true)])
     );
-    draw_rows(|rows| {
-        assert_eq!(rows[1].description, "Does things. The Vencord settings window has more options.");
-        assert_eq!(rows[2].description, "Is always there.");
-        assert_eq!([rows[1].is_disabled, rows[2].is_disabled], [false, true]);
-    });
-    click("Explain what each plugin does");
     draw_rows(|rows| {
         assert!(rows[0].is_on);
         assert_eq!(rows[1].description, "Does many things. The Vencord settings window has more options.");
         assert_eq!([&rows[2].description, &rows[3].description], ["Is always there.", "Is on"]);
+        assert_eq!([rows[1].is_disabled, rows[2].is_disabled], [false, true]);
     });
     click("Explain what each plugin does");
-    draw_rows(|rows| assert_eq!(rows[3].description, "Is on"));
+    draw_rows(|rows| {
+        assert!(!rows[0].is_on);
+        assert_eq!(rows[1].description, "Does things. The Vencord settings window has more options.");
+        assert_eq!([&rows[2].description, &rows[3].description], ["Is always there.", "Is on"]);
+    });
+    click("Explain what each plugin does");
+    draw_rows(|rows| assert!(rows[1].description.starts_with("Does many things.")));
 
     click("First");
     assert_eq!(
         titles(),
         rows(&[
-            ("Explain what each plugin does", false),
+            ("Explain what each plugin does", true),
             ("First", true),
             ("First: A", true),
             ("Second", true),
@@ -585,7 +608,7 @@ fn adds_a_page() {
     assert_eq!(
         titles(),
         rows(&[
-            ("Explain what each plugin does", false),
+            ("Explain what each plugin does", true),
             ("First", true),
             ("First: A", false),
             ("Second", true),
@@ -597,7 +620,7 @@ fn adds_a_page() {
         serde_json::from_str(&fs::read_to_string(folder.join("settings.json")).unwrap()).unwrap();
     assert_eq!(
         saved,
-        serde_json::json!({ "Other": 5, "First": true, "First_a": false, "Third": false, "Vencord_explainPlugins": false })
+        serde_json::json!({ "Other": 5, "First": true, "First_a": false, "Third": false, "Vencord_explainPlugins": true })
     );
 
     // Every plugin has a card, with its options in it
