@@ -236,24 +236,25 @@ const scenarios = (() => {
             equal(copies("20"), {});
         }),
 
-        "CustomCommands creates, runs, keeps and deletes tags": withPlugin("CustomCommands", async () => {
-            mock.run("tags", { "tag-name": "Greet", message: "Hi {{who}}, {{Text=welcome}}!" }, ["create"]);
-            await settle();
-            mock.run("greet", { who: "you" });
-            await settle();
-            equal(mock.requests.at(-1).body.content, "Hi you, welcome!");
+        "CustomCommands replaces what you send": withPlugin("CustomCommands", () => {
+            mock.set("CustomCommands", "tags", "Greet => Hi {{who}}, {{text=welcome}}!\\nBye {{who}}\nbrb => Be right back\nbroken\nlate => {{why=busy}}, {{who}}");
+            const results = {
+                "!greet you": "Hi you, welcome!\nBye you",
+                '!GREET "you two" good {{who}} morning': "Hi you two, good {{who}} morning!\nBye you two",
+                "!late me too much work": "too much work, me",
+                "!brb": "Be right back",
+                // Not commands
+                "!brb soon": "!brb soon",
+                "!greet": "!greet",
+                "!other": "!other",
+                "! brb": "! brb",
+                "brb": "brb",
+                "!broken": "!broken"
+            };
+            equal(Object.keys(results).map(text => mock.send(text)), Object.values(results));
 
-            mock.toggle("CustomCommands", false);
-            equal(mock.commands.has("greet"), false);
-            mock.toggle("CustomCommands", true);
-            equal(mock.commands.has("greet"), true);
-
-            mock.run("tags", { "tag-name": "greet" }, ["delete"]);
-            await settle();
-            equal(mock.commands.has("greet"), false);
-            mock.run("tags", {}, ["list"]);
-            await settle();
-            if (!mock.local.at(-1).startsWith("Woops!")) throw new Error(`unexpected reply: ${mock.local.at(-1)}`);
+            mock.set("CustomCommands", "prefix", "/");
+            equal([mock.send("/brb"), mock.send("!brb")], ["Be right back", "!brb"]);
         }),
 
         "CopyUserURLs copies a link": withPlugin("CopyUserURLs", () => {

@@ -25,14 +25,14 @@ import unindent from "./plugins/unindent";
 import unsuppressEmbeds from "./plugins/unsuppressEmbeds";
 
 // These only need to see the requests that Phoenix sends
-const requestPlugins = [anonymiseFileNames, clearURLs, noReplyMention, noTrack, sendTimestamps, silentMessageToggle, silentTyping, textReplace, unindent];
+const requestPlugins = [anonymiseFileNames, clearURLs, customCommands, noReplyMention, noTrack, sendTimestamps, silentMessageToggle, silentTyping, textReplace, unindent];
 
 // Also shows deleted messages without access to the interface, by changing the events Phoenix gets
 const eventPlugins = [messageLogger];
 
 const menuPlugins = [copyEmojiMarkdown, copyUserURLs, viewIcons, viewRaw, voiceDownload];
 
-const commandPlugins = [customCommands, friendInvites];
+const commandPlugins = [friendInvites];
 
 const interfacePlugins = [noPendingCount, plainFolderIcon, unsuppressEmbeds];
 
