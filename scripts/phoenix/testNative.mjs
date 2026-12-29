@@ -9,6 +9,7 @@
 import { deepEqual } from "assert/strict";
 import { execFile, spawn } from "child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { createServer } from "net";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
@@ -26,8 +27,14 @@ const readLog = () => readFileSync(join(data, "vencord.log"), "utf-8");
 
 writeFileSync(settingsFile, JSON.stringify({ SilentTyping: true, NoReplyMention: true, Unindent: true, MessageLogger: true, AnonymiseFileNames: true, AnonymiseFileNames_method: "1", Unknown: 1 }));
 
+// Like another version of Discord, which has the first connection for activities
+const pipe = `vencord-test-${process.pid}-`;
+let otherReceived = 0;
+const otherDiscord = createServer(socket => socket.on("error", () => { }).on("data", data => { otherReceived += data.length; }));
+await new Promise(done => otherDiscord.listen(`\\\\.\\pipe\\${pipe}0`, () => done(undefined)));
+
 const standInFile = join(root, "native/phoenix/target/release/examples/stand_in.exe");
-const standIn = spawn(standInFile, { env: { ...process.env, VENCORD_USER_DATA_DIR: data } });
+const standIn = spawn(standInFile, { env: { ...process.env, VENCORD_USER_DATA_DIR: data, VENCORD_DISCORD_PIPE: pipe } });
 const answers = createInterface(standIn.stdout)[Symbol.asyncIterator]();
 standIn.stderr.pipe(process.stderr);
 
@@ -262,9 +269,38 @@ try {
     await sleep(2500);
     check(await request(...Typing), received(...Typing));
 
+    // Activities go to the Discord that Vencord is in
+    const save = changes => writeFileSync(settingsFile, JSON.stringify({ ...readSettings(), ...changes }));
+    const waitForActivity = async (connections, activity) => {
+        const expected = `${connections} ${JSON.stringify(activity)}`;
+        let answer;
+        for (let i = 0; i < 60 && answer !== expected; i++) {
+            await sleep(250);
+            answer = await request("ACTIVITY", "");
+        }
+        check(answer, expected);
+    };
+    check(await request("ACTIVITY", ""), "0 null");
+    save({ CustomRPC: true, CustomRPC_appID: "123456789012345678", CustomRPC_state: "é" });
+    await waitForActivity(1, { state: "é\u200B", type: 0 });
+    save({ CustomRPC_state: "Second" });
+    await waitForActivity(1, { state: "Second", type: 0 });
+    // It comes back after the connection was lost, for example because you switched accounts
+    standIn.stdin.write("DISCONNECT\n");
+    await waitForActivity(2, { state: "Second", type: 0 });
+    // Discord explains why it doesn't show something
+    save({ CustomRPC_state: "wrong" });
+    await waitForActivity(2, null);
+    check(readLog().includes("[CustomRPC] Discord doesn't show this activity: wrong state"), true);
+    save({ CustomRPC_state: "Third" });
+    await waitForActivity(3, { state: "Third", type: 0 });
+    save({ CustomRPC: false });
+    await waitForActivity(3, null);
+    check(otherReceived, 0);
+
     // The stand-in has no interface or timers to add Vencord to
     const problems = readLog().match(/ (error|warn) .*/g) ?? [];
-    check(problems.filter(line => !/Vencord is not in Discord's settings|Plugins can't use (message buttons|timers|counts|folders|translations)/.test(line)), []);
+    check(problems.filter(line => !/Vencord is not in Discord's settings|this activity: wrong state|Plugins can't use (message buttons|timers|counts|folders|translations)/.test(line)), []);
     await testBackground();
     console.log(`${checks} native checks passed`);
 } catch (e) {
@@ -273,6 +309,7 @@ try {
     process.exitCode = 1;
 } finally {
     standIn.kill();
+    otherDiscord.close();
     await sleep(300);
     rmSync(data, { recursive: true, force: true });
 }

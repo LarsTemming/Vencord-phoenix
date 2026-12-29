@@ -13,10 +13,12 @@ import { initPlugins } from "./pluginManager";
 import anonymiseFileNames from "./plugins/anonymiseFileNames";
 import { disableCallIdle, noPendingCount, plainFolderIcon } from "./plugins/clientTweaks";
 import customCommands from "./plugins/customCommands";
+import customRPC from "./plugins/customRPC";
 import { copyEmojiMarkdown, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload } from "./plugins/messageButtons";
 import messageLatency from "./plugins/messageLatency";
 import messageLinkEmbeds from "./plugins/messageLinkEmbeds";
 import messageLogger from "./plugins/messageLogger";
+import musicRichPresence from "./plugins/musicRichPresence";
 import noReplyMention from "./plugins/noReplyMention";
 import noTrack from "./plugins/noTrack";
 import onePingPerDM from "./plugins/onePingPerDM";
@@ -36,12 +38,15 @@ const eventPlugins = [messageLatency, messageLinkEmbeds, messageLogger, onePingP
 
 const buttonPlugins = [copyEmojiMarkdown, copyUserURLs, reverseImageSearch, viewIcons, viewRaw, voiceDownload];
 
+const activityPlugins = [customRPC, musicRichPresence];
+
 const commandPlugins = [friendInvites];
 
 const interfacePlugins = [unsuppressEmbeds];
 
 initPlugins([
     ...requestPlugins,
+    ...activityPlugins,
     ...phoenix.gateway.messageDelete ? eventPlugins : [],
     ...phoenix.messageButtons ? buttonPlugins : [],
     ...phoenix.disableCallIdle ? [disableCallIdle] : [],

@@ -44,10 +44,12 @@ These work:
 | AnonymiseFileNames | Renames every file you send while it is on. No button on single files |
 | ClearURLs | None, this runs the same source file |
 | CustomCommands | You send `!name` as a message instead of picking a slash command, and write the commands in the settings window, one `name => message` per line. Text after the name fills in the arguments |
+| CustomRPC | One activity instead of several profiles, without a preview. It needs an application ID, can't be a stream, and has no times of your own choice |
 | DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
 | MessageLatency | A note below the message instead of an icon next to the name. Only messages that arrive while the plugin is on |
 | MessageLinkEmbeds | Only previews messages that arrived while the plugin was on, and never asks Discord for others. Always the same kind of preview, with one image |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
+| MusicRichPresence | Last.fm only works with an API key, and there are no other ListenBrainz servers. It can't hide when you have another activity or Spotify is open |
 | NoPendingCount | No option for Nitro offers. Counts change the next time Discord draws them |
 | NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that arrived while Vencord was running, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
@@ -97,6 +99,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - Folders get a plain icon by changing one jump in memory, which normally depends on whether a folder is open. The loader only changes it if it is exactly as expected, and restores it when you turn the plugin off.
 - Notes and previews below messages are embeds that the loader adds to a message before Phoenix sees it. Phoenix draws them like those of bots.
 - Phoenix can translate messages itself, but only for Discord's staff, with a server of Discord. While Translate is on, a button in that bar starts the same translation, and the loader gives Phoenix the text from Google in place of that request. Discord's server is never asked, and other things for staff stay hidden.
+- Activities on your profile use the local connection that Discord has for games. Each version of Discord has its own, so the loader uses the first one that belongs to the program it is in. Others only see them if you share your activity in Discord's settings.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.

@@ -9,7 +9,7 @@
 const mock = {
     values: {}, schema: {}, storage: {}, logs: [], hooks: {}, sendHooks: [], requestHooks: [], commands: new Map(),
     actions: [], accessories: [], buttons: [], copyButtons: [], translators: [], local: [], requests: [], toasts: [], enqueued: [], fetched: [],
-    tweaks: new Set(), unload: [], replies: {}, restartRequested: false,
+    tweaks: new Set(), unload: [], activities: {}, sleeping: [], replies: {}, restartRequested: false,
 
     toggle(plugin, enabled) {
         mock.values[plugin] = enabled;
@@ -50,6 +50,10 @@ const mock = {
         for (const { after } of mock.hooks[name] ?? []) after?.(payload, true);
         return payload;
     },
+    /** Ends every `sleep` */
+    wake() {
+        for (const wake of mock.sleeping.splice(0)) wake();
+    },
     run: (name, options, subcommand) => mock.commands.get(name).execute("", { channelId: "1", options, subcommand })
 };
 
@@ -74,8 +78,15 @@ const runtime = (() => {
         enqueue: ({ name }, payload) => { mock.enqueued.push([name, payload]); },
         here: () => ({ channelId: "1", guildId: null, userId: "99" }),
         onUnload: cleanup => { mock.unload.push(cleanup); },
-        async fetch(url) {
+        sleep: () => new Promise(resolve => { mock.sleeping.push(resolve); }),
+        setActivity(plugin, activity) {
+            // Without the parts that are undefined, like the loader sends it
+            if (activity) mock.activities[plugin] = JSON.parse(JSON.stringify(activity));
+            else delete mock.activities[plugin];
+        },
+        async fetch(url, { headers } = {}) {
             mock.fetched.push(url);
+            mock.userAgent = headers?.["User-Agent"];
             const reply = mock.replies[url.split("?", 1)[0]];
             if (reply instanceof Error) throw reply;
             return response(reply ? 200 : 503, reply);

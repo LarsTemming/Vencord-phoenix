@@ -6,9 +6,10 @@
 
 //! The part of Vencord that runs inside Discord Phoenix. It runs `vencord.js` in QuickJS and lets it see, change and
 //! block the requests Phoenix sends to Discord's API, see and change the events Discord
-//! sends back, add buttons to messages, translate them, hold the timers that end calls, and hide small parts of its
-//! interface.
+//! sends back, add buttons to messages, translate them, hold the timers that end calls, hide small parts of its
+//! interface, and show activities on your profile.
 
+mod activity;
 mod codec;
 mod engine;
 mod events;

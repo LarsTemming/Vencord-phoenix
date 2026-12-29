@@ -24,14 +24,18 @@ const { total, failures } = JSON.parse(await runInContext("runScenarios()", cont
 /** Runs the build in the loader's own `host.js`, to see what it does without the parts it can't reach */
 async function testHost() {
     const replies = [];
-    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, ViewRaw: true, SilentMessageToggle: true, Translate: true, OnePingPerDM: true };
+    const settings = { DisableCallIdle: true, NoPendingCount: true, NoPendingCount_hideMessageRequestsCount: false, PlainFolderIcon: true, CustomRPC: true, CustomRPC_appID: "123456789012345678", CustomRPC_state: "Hi", ViewRaw: true, SilentMessageToggle: true, Translate: true, OnePingPerDM: true };
     const held = {};
     const hidden = {};
     const fetched = [];
     const translated = [];
+    const activities = [];
+    const sleeping = [];
     const native = {
         ...Object.fromEntries(["log", "subscribe", "saveSettings", "saveStorage"].map(name => [name, () => { }])),
         fetch: (id, url) => fetched.push([id, url]),
+        sleep: id => sleeping.push(id),
+        setActivity: (...activity) => activities.push(activity),
         setTranslating: isOn => { hidden.translating = isOn; },
         finishTranslation: (...result) => translated.push(result),
         holdTimer: (timer, isHeld) => { held[timer] = isHeld; },
@@ -47,6 +51,11 @@ async function testHost() {
     deepEqual([held, hidden], [{ dmCall: true, guildAfk: true }, { friendRequests: true, folders: true, translating: true }]);
     host.__host.reloadSettings(JSON.stringify({ ...settings, DisableCallIdle: false, NoPendingCount: false, PlainFolderIcon: false }));
     deepEqual([held, hidden], [{ dmCall: false, guildAfk: false }, { friendRequests: false, folders: false, translating: true }]);
+
+    host.__host.settle(sleeping[0], "{}");
+    await new Promise(done => setImmediate(done));
+    host.__host.reloadSettings(JSON.stringify({ ...settings, CustomRPC: false, DisableCallIdle: false, NoPendingCount: false, PlainFolderIcon: false }));
+    deepEqual(activities, [["CustomRPC", "123456789012345678", '{"type":0,"state":"Hi"}'], ["CustomRPC", "", undefined]]);
 
     const message = { id: "2", channel_id: "1", content: "hi", author: { id: "5", username: "someone" } };
     host.__host.event(1, "MESSAGE_CREATE", JSON.stringify(message));

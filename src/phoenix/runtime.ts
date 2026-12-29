@@ -5,6 +5,7 @@
  */
 
 import type { PluginDef } from "@utils/types";
+import type { ActivityStatusDisplayType, ActivityType } from "@vencord/discord-types/enums";
 
 // What plugins can use of Phoenix. The loader in native/phoenix provides it, see host.js there
 
@@ -97,6 +98,25 @@ interface RequestInit {
     body?: string | object;
 }
 
+/** Discord allows 2 to 128 characters for texts, and 256 for links */
+export interface LocalActivity {
+    application_id: string;
+    type?: ActivityType;
+    /** The name of the application if this is missing */
+    name?: string;
+    details?: string;
+    details_url?: string;
+    state?: string;
+    state_url?: string;
+    status_display_type?: ActivityStatusDisplayType;
+    /** In seconds */
+    timestamps?: { start?: number; end?: number; };
+    /** Images are links, or names of images that the application has */
+    assets?: Partial<Record<`${"large" | "small"}_${"image" | "text" | "url"}`, string>>;
+    buttons?: { label: string; url: string; }[];
+    party?: { size: [current: number, max: number]; };
+}
+
 export interface ComposerButton {
     (): void;
     update(patch: { label?: string; tint?: number | null; }): void;
@@ -143,6 +163,8 @@ export interface PhoenixRuntime {
         onRequest(filter: RequestFilter, handler: (req: InterceptedRequest) => RequestResult | Promise<RequestResult>): Remover;
         request(path: string, init?: RequestInit): Promise<RuntimeResponse>;
     };
+    /** Shows an activity on your profile like games do, one for each plugin. Removes it if `activity` is missing */
+    setActivity(plugin: string, activity?: LocalActivity): void;
     /** Missing until the loader can add commands to Phoenix */
     readonly commands?: {
         register(options: {

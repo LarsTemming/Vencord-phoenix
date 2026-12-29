@@ -8,11 +8,14 @@
 //! Phoenix to a local server. It never contacts Discord.
 //!
 //! Every line on stdin is a request, `METHOD path body`. The answer is what the server received, or `blocked`.
-//! `EVENT hex` unpacks an event instead, and answers with what is left of it. `FREEZE` and `CRASH` do what they say.
+//! `EVENT hex` unpacks an event instead, and answers with what is left of it. `ACTIVITY` answers with the activity that
+//! is shown now, and `DISCONNECT` closes the connection it came from. `FREEZE` and `CRASH` do what they say.
 
 use std::{
+    env,
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpListener},
+    sync::Mutex,
     thread,
 };
 
@@ -21,6 +24,12 @@ mod compression;
 
 use compression::Inflater;
 use reqwest::{Body, Client};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::windows::named_pipe::{NamedPipeServer, ServerOptions},
+    sync::Notify,
+};
 use windows_sys::Win32::{
     Foundation::STATUS_HEAP_CORRUPTION,
     System::Threading::GetCurrentThreadId,
@@ -56,12 +65,65 @@ fn serve(listener: TcpListener) {
     }
 }
 
+/// How many connections for activities there have been, and what the current one shows.
+static ACTIVITY: Mutex<(u32, Value)> = Mutex::new((0, Value::Null));
+static DISCONNECT: Notify = Notify::const_new();
+
+async fn answer_activities(pipe: &mut NamedPipeServer) -> std::io::Result<()> {
+    loop {
+        let kind = pipe.read_u32_le().await?;
+        let mut content = vec![0; pipe.read_u32_le().await? as usize];
+        pipe.read_exact(&mut content).await?;
+        let content: Value = serde_json::from_slice(&content)?;
+
+        let activity = &content["args"]["activity"];
+        let (answer_kind, answer) = match kind {
+            0 if content["client_id"] == "0" => (2, json!({ "code": 4000, "message": "Invalid Client ID" })),
+            0 => (1, json!({ "cmd": "DISPATCH", "evt": "READY", "nonce": null })),
+            1 if activity["state"] == "wrong" => {
+                let data = json!({ "code": 4000, "message": "wrong state" });
+                (1, json!({ "cmd": content["cmd"], "evt": "ERROR", "data": data, "nonce": content["nonce"] }))
+            }
+            1 => {
+                assert_eq!(content["args"]["pid"], std::process::id());
+                ACTIVITY.lock().unwrap().1 = activity.clone();
+                (1, json!({ "cmd": content["cmd"], "evt": null, "nonce": content["nonce"] }))
+            }
+            _ => continue,
+        };
+        // It also asks if the other side is still there
+        for (kind, content) in [(3, json!({})), (answer_kind, answer)] {
+            let content = content.to_string();
+            pipe.write_u32_le(kind).await?;
+            pipe.write_u32_le(content.len() as u32).await?;
+            pipe.write_all(content.as_bytes()).await?;
+        }
+    }
+}
+
+/// Stands in for the local connection that Discord has for games.
+async fn serve_activities(name: String) {
+    loop {
+        let mut pipe = ServerOptions::new().create(&name).unwrap();
+        pipe.connect().await.unwrap();
+        ACTIVITY.lock().unwrap().0 += 1;
+        tokio::select! {
+            _ = answer_activities(&mut pipe) => {}
+            _ = DISCONNECT.notified() => {}
+        }
+        ACTIVITY.lock().unwrap().1 = Value::Null;
+    }
+}
+
 fn send_requests(main_thread: u32) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address: SocketAddr = listener.local_addr().unwrap();
     thread::spawn(move || serve(listener));
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    if let Ok(name) = env::var("VENCORD_DISCORD_PIPE") {
+        runtime.spawn(serve_activities(format!(r"\\.\pipe\{name}1")));
+    }
     let client =
         Client::builder().no_proxy().resolve("discord.com", address).resolve("example.com", address).build().unwrap();
 
@@ -75,9 +137,18 @@ fn send_requests(main_thread: u32) {
             println!("{}", event.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
             continue;
         }
-        match line.as_str() {
+        match line.trim() {
             "FREEZE" => {
                 unsafe { PostThreadMessageW(main_thread, WM_APP, 0, 0) };
+                continue;
+            }
+            "ACTIVITY" => {
+                let (connections, activity) = &*ACTIVITY.lock().unwrap();
+                println!("{connections} {activity}");
+                continue;
+            }
+            "DISCONNECT" => {
+                DISCONNECT.notify_one();
                 continue;
             }
             "CRASH" => std::process::exit(STATUS_HEAP_CORRUPTION),
@@ -115,7 +186,12 @@ fn send_requests(main_thread: u32) {
 
 fn main() {
     let main_thread = unsafe { GetCurrentThreadId() };
-    thread::spawn(move || send_requests(main_thread));
+    let requests = thread::spawn(move || send_requests(main_thread));
+    // Otherwise the test would keep waiting for an answer
+    thread::spawn(move || {
+        let _ = requests.join();
+        std::process::exit(1);
+    });
 
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
     let none = std::ptr::null_mut();

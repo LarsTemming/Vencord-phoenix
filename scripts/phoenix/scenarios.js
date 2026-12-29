@@ -106,6 +106,126 @@ const scenarios = (() => {
             equal(await send(1), plain);
         }),
 
+        async "CustomRPC shows what you filled in"() {
+            const set = (key, value) => mock.set("CustomRPC", key, value);
+            const wake = async () => {
+                await settle();
+                mock.wake();
+                await settle();
+                return mock.activities.CustomRPC;
+            };
+            // Settings can change while it is off
+            const appID = "123456789012345678";
+            set("appID", appID);
+            equal(await wake(), undefined);
+
+            mock.toggle("CustomRPC", true);
+            equal(await wake(), { application_id: appID, type: 0 });
+
+            for (const [key, value] of Object.entries({
+                appName: "😀".repeat(200), type: "2", details: " a ", detailsURL: "https://example.com/a b", state: "Second", stateURL: "https://example.com/",
+                imageBig: "logo", imageBigTooltip: "Logo", imageSmallTooltip: "No image", buttonOneText: "No link", buttonTwoText: "Site", buttonTwoURL: "https://example.com/",
+                partySize: 9, partyMaxSize: 5
+            })) set(key, value);
+            equal(await wake(), {
+                application_id: appID, type: 2, name: `${"😀".repeat(127)}…`, details: "a\u200B", state: "Second", state_url: "https://example.com/",
+                assets: { large_image: "logo", large_text: "Logo" }, buttons: [{ label: "Site", url: "https://example.com/" }], party: { size: [5, 5] }
+            });
+
+            set("timestampMode", "1");
+            const { timestamps } = await wake();
+            equal(Math.abs(timestamps.start - Date.now() / 1000) < 5, true);
+
+            set("state", "Third");
+            mock.toggle("CustomRPC", false);
+            equal(await wake(), undefined);
+        },
+
+        async "MusicRichPresence shows a track from ListenBrainz"() {
+            const listen = (track_name, extra) => {
+                mock.replies["https://api.listenbrainz.org/1/user/me/playing-now"] = {
+                    payload: { listens: track_name ? [{ playing_now: true, track_metadata: { track_name, artist_name: "Artist", ...extra } }] : [] }
+                };
+            };
+            const next = async () => {
+                mock.wake();
+                await settle();
+                return mock.activities.MusicRichPresence;
+            };
+            mock.set("MusicRichPresence", "username", "me");
+            mock.set("MusicRichPresence", "scrobblerBackend", "listenbrainz");
+            mock.replies["https://musicbrainz.org/ws/2/recording/"] = {
+                recordings: [{ id: "r", "artist-credit": [{ artist: { id: "a" } }], releases: [{ id: "other", title: "Other" }, { id: "l", title: "Album" }] }]
+            };
+            mock.replies["https://coverartarchive.org/release/l"] = { images: [{ thumbnails: { large: "http://example.com/l.jpg" } }] };
+
+            listen('So"ng', { release_name: "Album" });
+            mock.toggle("MusicRichPresence", true);
+            await settle();
+            const shown = {
+                application_id: "1108588077900898414", type: 0, name: "some music", details: 'So"ng', details_url: "https://listenbrainz.org/track/r/",
+                state: "Artist", state_url: "https://listenbrainz.org/artist/a/", status_display_type: 1,
+                assets: { large_image: "https://example.com/l.jpg", large_text: "Album", large_url: "https://listenbrainz.org/release/l/", small_image: "listenbrainz-small", small_text: "ListenBrainz" }
+            };
+            equal(mock.activities.MusicRichPresence, shown);
+            equal(mock.fetched.at(-2).endsWith(encodeURIComponent('artist:"Artist" AND recording:"So\\"ng" AND release:"Album"')), true);
+
+            equal(/^\w+\/\d+\.\d+/.test(mock.userAgent), true);
+
+            // The same track isn't looked up again
+            const count = mock.fetched.length;
+            mock.set("MusicRichPresence", "nameFormat", "artist-first");
+            mock.set("MusicRichPresence", "shareUsername", true);
+            equal(await next(), { ...shown, name: 'Artist - So"ng', buttons: [{ label: "ListenBrainz Profile", url: "https://listenbrainz.org/user/me" }] });
+            equal(mock.fetched.length, count + 1);
+
+            listen("Next", { additional_info: { recording_mbid: "r2" } });
+            equal((await next()).assets, { large_image: "listenbrainz-large" });
+            equal(mock.activities.MusicRichPresence.details_url, "https://listenbrainz.org/track/r2/");
+
+            listen();
+            equal(await next(), undefined);
+
+            listen("Last");
+            await next();
+            mock.toggle("MusicRichPresence", false);
+            equal(await next(), undefined);
+            mock.set("MusicRichPresence", "nameFormat", "status-name");
+            mock.set("MusicRichPresence", "shareUsername", false);
+        },
+
+        async "MusicRichPresence shows a track from Last.fm and keeps the key out of the log"() {
+            const url = "https://ws.audioscrobbler.com/2.0/";
+            const track = { name: "S", artist: { "#text": "A/B" }, album: { "#text": "" }, url: "https://www.last.fm/music/x", image: [{ size: "large", "#text": "https://example.com/2a96cbd8b46e442fc41c2b86b821562f.png" }], "@attr": { nowplaying: "true" } };
+            const problems = () => mock.logs.filter(([, text]) => text.startsWith("[MusicRichPresence]")).map(([, text]) => text);
+            const next = async () => {
+                mock.wake();
+                await settle();
+                return mock.activities.MusicRichPresence;
+            };
+            mock.set("MusicRichPresence", "username", "me");
+            mock.set("MusicRichPresence", "scrobblerBackend", "lastfm");
+            const start = problems().length;
+            mock.toggle("MusicRichPresence", true);
+            await settle();
+            await next();
+            mock.set("MusicRichPresence", "apiKey", "secret");
+            mock.replies[url] = new Error(`Failed to fetch ${url}?api_key=secret`);
+            equal(await next(), undefined);
+            const prefix = "[MusicRichPresence] Could not find out what is playing:";
+            equal(problems().slice(start), [`${prefix} Last.FM needs an API key, see the settings window`, `${prefix} Last.FM can't be reached`]);
+
+            mock.replies[url] = { recenttracks: { track } };
+            const { details, state, state_url, assets } = await next();
+            equal([details, state, state_url, assets], ["S\u200B", "A/B", "https://www.last.fm/music/A%2FB", { large_image: "lastfm-large" }]);
+
+            mock.replies[url] = { recenttracks: { track: [{ ...track, "@attr": undefined }] } };
+            equal(await next(), undefined);
+            mock.toggle("MusicRichPresence", false);
+            mock.logs = mock.logs.filter(([, text]) => !text.startsWith("[MusicRichPresence]"));
+            mock.set("MusicRichPresence", "username", "");
+        },
+
         "Translate asks Google and shows problems in the message": withPlugin("Translate", async () => {
             const service = "https://translate-pa.googleapis.com/v1/translate";
             const [translate] = mock.translators;

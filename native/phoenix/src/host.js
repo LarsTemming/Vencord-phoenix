@@ -183,6 +183,10 @@
             requestRestart: () => log("info")("[Loader] Restart Discord to apply this setting")
         },
         messages: { onSend: hook => addTo(sendHooks, hook) },
+        setActivity(plugin, activity) {
+            const { application_id = "", ...content } = activity ?? {};
+            native.setActivity(plugin, application_id, activity && JSON.stringify(content));
+        },
         ...hasTimers && {
             disableCallIdle(timer) {
                 native.holdTimer(timer, true);

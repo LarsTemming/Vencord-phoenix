@@ -20,7 +20,7 @@ use std::{
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::{Value, json};
 
-use crate::{events::SUBSCRIBED, files, timers, translate, tweaks};
+use crate::{activity, events::SUBSCRIBED, files, timers, translate, tweaks};
 
 const SETTINGS: &str = "settings.json";
 const STORAGE: &str = "storage.json";
@@ -176,6 +176,7 @@ fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     )?;
     native.set("setTranslating", Function::new(ctx.clone(), translate::set_on)?)?;
     native.set("finishTranslation", Function::new(ctx.clone(), translate::finish)?)?;
+    native.set("setActivity", Function::new(ctx.clone(), activity::set)?)?;
     native.set(
         "sleep",
         Function::new(ctx.clone(), |id: u32, ms: f64| {

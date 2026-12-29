@@ -69,6 +69,7 @@ function writePluginList() {
         storage: { get: ignore, set: ignore },
         settings: { define: definition => { schema = definition; return {}; } },
         messages: { onSend: ignore },
+        setActivity: ignore,
         messageButtons: { addCopy: ignore },
         disableCallIdle: ignore,
         hideCount: ignore,
