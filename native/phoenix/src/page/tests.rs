@@ -11,7 +11,7 @@ use std::{cell::RefCell, env, fs, hint::black_box, slice, str};
 
 use iced_x86::{Decoder, DecoderOptions};
 
-use super::*;
+use super::{cards::*, find_cards::Cards, *};
 use crate::shared::DATA_DIR;
 
 thread_local! {
@@ -26,12 +26,54 @@ thread_local! {
     static EXTRAS: RefCell<Vec<Pointer>> = const { RefCell::new(Vec::new()) };
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Row,
+    Box,
+    Search,
+    Text,
+}
+
 struct Element {
+    part: Part,
     title: String,
     description: String,
     is_on: bool,
     is_disabled: bool,
-    received: Received,
+    received: Option<Received>,
+    list: RawVec,
+    /// Padding at the sides and above, and the size of the corners
+    sizes: [f32; 3],
+    color: u32,
+}
+
+impl Element {
+    fn make(part: Part, title: String) -> Self {
+        ELEMENTS.set(ELEMENTS.get() + 1);
+        Self {
+            part,
+            title,
+            description: String::new(),
+            is_on: false,
+            is_disabled: false,
+            received: None,
+            list: RawVec { capacity: 0, data: null_mut(), length: 0 },
+            sizes: [0.0; 3],
+            color: 0,
+        }
+    }
+
+    fn give(self) -> Pointer {
+        Box::into_raw(Box::new(self)).cast()
+    }
+
+    fn children(&self) -> Vec<&Element> {
+        if self.list.length == 0 {
+            return Vec::new();
+        }
+        let list = unsafe { slice::from_raw_parts(self.list.data.cast::<*const Element>(), self.list.length) };
+        list.iter().map(|&element| unsafe { &*element }).collect()
+    }
 }
 
 /// The page's number, and the closure that opens it
@@ -41,6 +83,9 @@ const STAFF_PAGES: [u8; 3] = [22, 23, 24];
 static CATEGORY: [u32; 4] = [1, 0, 0, 0];
 static DISCORD_TABLE: MessageTable =
     MessageTable { drop: drop_message, size: 24, align: 8, type_id: discord_message_type };
+static SEARCH_TABLE: MessageTable = MessageTable { size: 80, ..DISCORD_TABLE };
+const SEARCH_KIND: u64 = 0x8000_0000_0000_005c;
+static COLORS: [u32; 4] = [1, 2, 0x1234_56ff, 3];
 
 extern "C" fn discord_message_type(out: *mut [u64; 2]) -> *mut [u64; 2] {
     unsafe { out.write([1, 2]) };
@@ -116,7 +161,7 @@ unsafe extern "C-unwind" fn fake_row(
     theme: Pointer,
 ) -> Pointer {
     unsafe {
-        assert_eq!((a, b, (*id).kind, theme as usize), (0xffff, 0, 0, 8));
+        assert_eq!((a, b, (*id).kind, theme as usize), (0xffff, 0, 0, COLORS.as_ptr() as usize));
         let extra = (*details).extra;
         if !extra.is_null() {
             let owned =
@@ -152,11 +197,10 @@ unsafe extern "C-unwind" fn fake_switch(
     unused2: Pointer,
 ) -> Pointer {
     black_box((unused1, unused2));
-    ELEMENTS.set(ELEMENTS.get() + 1);
     let (title, description) = unsafe { (read(&*title.cast()), read(&*description.cast())) };
-    let received = Received { message, table };
-    Box::into_raw(Box::new(Element { title, description, is_on: is_on != 0, is_disabled: is_disabled != 0, received }))
-        .cast()
+    let received = Some(Received { message, table });
+    let row = Element::make(Part::Row, title);
+    Element { description, is_on: is_on != 0, is_disabled: is_disabled != 0, received, ..row }.give()
 }
 
 #[inline(never)]
@@ -181,16 +225,98 @@ unsafe extern "C-unwind" fn fake_wrap(
 unsafe extern "C-unwind" fn fake_drop(element: *mut Pointer) {
     ELEMENTS.set(ELEMENTS.get() - 1);
     let element = unsafe { Box::from_raw((*element).cast::<Element>()) };
-    if std::ptr::eq(element.received.table, &DISCORD_TABLE) {
-        free(element.received.message.cast_mut().cast());
+    if let Some(received) = &element.received
+        && std::ptr::eq(received.table, &DISCORD_TABLE)
+    {
+        free(received.message.cast_mut().cast());
+    }
+    if element.list.capacity != 0 {
+        let list = &element.list;
+        assert!(list.length <= list.capacity && is_block(list.data, list.capacity * 8));
+        for index in 0..list.length {
+            unsafe { fake_drop(list.data.cast::<Pointer>().add(index)) };
+        }
+        free(list.data);
     }
 }
 
-/// Moves the list into the element, which here is the list itself.
+#[inline(never)]
+unsafe extern "C-unwind" fn fake_element() -> Pointer {
+    Element::make(black_box(Part::Box), String::new()).give()
+}
+
+#[inline(never)]
+unsafe extern "C-unwind" fn fake_space(steps: u8) -> f32 {
+    f32::from(black_box(steps)) * 2.0
+}
+
+#[inline(never)]
+unsafe extern "C-unwind" fn fake_corner_size(size: u8) -> f32 {
+    f32::from(black_box(size)) * 100.0
+}
+
+unsafe extern "C-unwind" fn fake_style<const INDEX: usize>(element: Pointer, size: f32) -> Pointer {
+    unsafe { (*element.cast::<Element>()).sizes[INDEX] = size };
+    element
+}
+
+unsafe extern "C-unwind" fn fake_background(element: Pointer, color: u32) -> Pointer {
+    unsafe { (*element.cast::<Element>()).color = color };
+    element
+}
+
+unsafe extern "C-unwind" fn fake_text(text: *mut Text, other: *mut Text, style: u8, theme: Pointer) -> Pointer {
+    assert_eq!((unsafe { (*other).kind } as u8, style, theme as usize), (0xff, 3, COLORS.as_ptr() as usize));
+    Element::make(Part::Text, unsafe { read(&*text) }).give()
+}
+
+#[repr(C)]
+struct FakeSearchBox {
+    id: Text,
+    value: RawVec,
+    kind: u64,
+}
+
+unsafe extern "C-unwind" fn fake_search_box(
+    out: *mut FakeSearchBox,
+    id: *const u8,
+    length: usize,
+    value: *mut RawVec,
+) -> *mut FakeSearchBox {
+    unsafe { out.write(FakeSearchBox { id: Text { kind: 0x18, data: id, length }, value: value.read(), kind: 0 }) };
+    out
+}
+
+unsafe extern "C-unwind" fn fake_on_clear(
+    out: *mut FakeSearchBox,
+    old: *mut FakeSearchBox,
+    message: *mut SearchMessage,
+) -> *mut FakeSearchBox {
+    unsafe {
+        assert_eq!(((*message).text.capacity, (*message).text.length), (0, 0));
+        out.write(FakeSearchBox { kind: (*message).kind, ..old.read() });
+    }
+    out
+}
+
+unsafe extern "C-unwind" fn fake_finish(search_box: *mut FakeSearchBox, theme: Pointer) -> Pointer {
+    assert_eq!(theme as usize, COLORS.as_ptr() as usize);
+    unsafe {
+        let FakeSearchBox { id, value, kind } = search_box.read();
+        assert_eq!((read(&id).as_str(), kind), ("Vencord_search", SEARCH_KIND));
+        let text = slice::from_raw_parts(value.data, value.length).to_vec();
+        if value.capacity != 0 {
+            free(value.data);
+        }
+        Element::make(Part::Search, String::from_utf8(text).unwrap()).give()
+    }
+}
+
+/// Moves the list into the element.
 #[inline(never)]
 unsafe extern "C-unwind" fn fake_children(element: Pointer, list: *mut RawVec) -> Pointer {
     let list = unsafe { std::ptr::read(black_box(list)) };
-    unsafe { element.cast::<RawVec>().write(list) };
+    unsafe { (*element.cast::<Element>()).list = list };
     element
 }
 
@@ -209,14 +335,14 @@ unsafe extern "C-unwind" fn fake_build(
     EXTRAS.with_borrow_mut(|extras| extras.push(extra));
     let mut details = RowDetails { extra, description: Text::new("Shows IDs") };
     unsafe {
-        let element = fake_row(&mut id, &mut title, 0xffff, 0, &mut details, 0, 0, 8 as Pointer);
+        let element = fake_row(&mut id, &mut title, 0xffff, 0, &mut details, 0, 0, COLORS.as_ptr().cast_mut().cast());
         let element = fake_wrap(4 as Pointer, MODEL_ID.as_ptr(), MODEL_ID.len(), element, 5 as Pointer, 6 as Pointer);
         if !element.is_null() {
             list.data.cast::<Pointer>().write(element);
             list.length = 1;
         }
-        let out = Box::into_raw(Box::new(RawVec { capacity: 0, data: null_mut(), length: 0 }));
-        black_box(fake_children(out.cast(), &mut list))
+        let out = Element::make(Part::Box, "rows".to_owned()).give();
+        black_box(fake_children(out, &mut list))
     }
 }
 
@@ -278,30 +404,51 @@ fn open(number: u8) -> bool {
 fn draw<T>(check: impl FnOnce(&[&Element]) -> T) -> T {
     let context = ViewContext { app: 9 as Pointer, view: OPEN_VIEW.get() };
     unsafe {
-        let list = Box::from_raw(fake_build(null_mut(), &context, null_mut(), null_mut()).cast::<RawVec>());
-        assert!(list.length <= list.capacity && is_block(list.data, list.capacity * 8));
-        let pointers = slice::from_raw_parts_mut(list.data.cast::<Pointer>(), list.length);
-        let elements: Vec<&Element> = pointers.iter().map(|element| &*element.cast::<Element>()).collect();
-        let result = check(&elements);
-        drop(elements);
-        for element in pointers {
-            fake_drop(element);
-        }
-        free(list.data);
-        assert_eq!(ELEMENTS.get(), 0, "every row is freed once");
+        let mut page = fake_build(null_mut(), &context, null_mut(), null_mut());
+        let result = check(&(*page.cast::<Element>()).children());
+        fake_drop(&mut page);
+        assert_eq!(ELEMENTS.get(), 0, "everything is freed once");
         result
     }
 }
 
+/// Like `draw`, but with only the rows, also those in cards.
+fn draw_rows<T>(check: impl FnOnce(&[&Element]) -> T) -> T {
+    draw(|elements| {
+        let rows = elements.iter().flat_map(|&element| match element.part {
+            Part::Box => element.children(),
+            _ => vec![element],
+        });
+        check(&rows.filter(|element| element.part == Part::Row).collect::<Vec<_>>())
+    })
+}
+
+/// What the page has from top to bottom, and how many rows are in each card.
+fn parts() -> Vec<(Part, usize)> {
+    draw(|elements| elements.iter().map(|element| (element.part, element.children().len())).collect())
+}
+
+/// Sends what the search box sends, which keeps the message.
+fn search(text: &str) {
+    let text = RawVec::from_text(text).unwrap();
+    let message = SearchMessage { kind: SEARCH_KIND, text, unused: [0; 6] };
+    let shared = SharedMessage { owners: [1, 1], message };
+    let received = Received { message: (&raw const shared).cast(), table: &SEARCH_TABLE };
+    unsafe { fake_receive(null_mut(), &received, null_mut(), 9 as Pointer) };
+    if shared.message.text.capacity != 0 {
+        free(shared.message.text.data);
+    }
+}
+
 fn click(title: &str) {
-    draw(|rows| {
+    draw_rows(|rows| {
         let row = rows.iter().find(|row| row.title == title).unwrap();
-        unsafe { fake_receive(null_mut(), &row.received, null_mut(), 9 as Pointer) };
+        unsafe { fake_receive(null_mut(), row.received.as_ref().unwrap(), null_mut(), 9 as Pointer) };
     });
 }
 
 fn titles() -> Vec<(String, bool)> {
-    draw(|rows| rows.iter().map(|row| (row.title.clone(), row.is_on)).collect())
+    draw_rows(|rows| rows.iter().map(|row| (row.title.clone(), row.is_on)).collect())
 }
 
 fn sidebar_pages() -> Vec<u8> {
@@ -363,6 +510,21 @@ fn adds_a_page() {
         drop_element: offset(fake_drop as Pointer),
         receive: offset(fake_receive as Pointer),
         notify: offset(fake_notify as Pointer),
+        cards: Some(Cards {
+            element: offset(fake_element as Pointer),
+            space: offset(fake_space as Pointer),
+            corner_size: offset(fake_corner_size as Pointer),
+            padding_x: offset(fake_style::<0> as Pointer),
+            padding_y: offset(fake_style::<1> as Pointer),
+            corners: offset(fake_style::<2> as Pointer),
+            background: offset(fake_background as Pointer),
+            color: 8,
+            text: offset(fake_text as Pointer),
+            search_box: offset(fake_search_box as Pointer),
+            on_clear: offset(fake_on_clear as Pointer),
+            finish: offset(fake_finish as Pointer),
+            message: SEARCH_KIND,
+        }),
     };
     assert_eq!((sidebar_pages(), titles().len(), open_settings()), (vec![], 1, (vec![16, 17], 1)));
     install(found, folder).unwrap();
@@ -393,19 +555,19 @@ fn adds_a_page() {
         titles(),
         rows(&[("Explain what each plugin does", false), ("First", false), ("Second", true), ("Third", true)])
     );
-    draw(|rows| {
+    draw_rows(|rows| {
         assert_eq!(rows[1].description, "Does things. The Vencord settings window has more options.");
         assert_eq!(rows[2].description, "Is always there.");
         assert_eq!([rows[1].is_disabled, rows[2].is_disabled], [false, true]);
     });
     click("Explain what each plugin does");
-    draw(|rows| {
+    draw_rows(|rows| {
         assert!(rows[0].is_on);
         assert_eq!(rows[1].description, "Does many things. The Vencord settings window has more options.");
         assert_eq!([&rows[2].description, &rows[3].description], ["Is always there.", "Is on"]);
     });
     click("Explain what each plugin does");
-    draw(|rows| assert_eq!(rows[3].description, "Is on"));
+    draw_rows(|rows| assert_eq!(rows[3].description, "Is on"));
 
     click("First");
     assert_eq!(
@@ -438,8 +600,30 @@ fn adds_a_page() {
         serde_json::json!({ "Other": 5, "First": true, "First_a": false, "Third": false, "Vencord_explainPlugins": false })
     );
 
+    // Every plugin has a card, with its options in it
+    let top = [(Part::Search, 0), (Part::Row, 0)];
+    assert_eq!(parts(), [&top[..], &[(Part::Box, 2), (Part::Box, 1), (Part::Box, 1)]].concat());
+    draw(|elements| assert_eq!((elements[2].sizes, elements[2].color), ([32.0, 16.0, 200.0], 0x1234_56ff)));
+
+    // Searches in the name, the explanation and the options
+    let found = |text: &str| {
+        search(text);
+        draw(|elements| assert_eq!(elements[0].title, text));
+        titles().into_iter().skip(1).map(|(title, _)| title).collect::<Vec<_>>()
+    };
+    assert_eq!(found("THIRD"), ["Third"]);
+    assert_eq!(found("many first"), ["First", "First: A"]);
+    assert_eq!(found("about a"), ["First", "First: A"]);
+    assert_eq!(found(" is "), ["Second", "Third"]);
+    assert_eq!(found("first third"), [""; 0]);
+    assert_eq!(parts(), [&top[..], &[(Part::Text, 0)]].concat());
+    // What Discord's own switches send still reaches Discord
+    assert_eq!((RECEIVED.get(), NOTIFIED.get()), (1, 10));
+    assert_eq!(found("").len(), 4);
+    search("third");
+
     SEARCHING.set(true);
-    assert_eq!(titles(), []);
+    assert_eq!((titles(), parts()), (vec![], vec![]));
     SEARCHING.set(false);
 
     assert!(open(17));

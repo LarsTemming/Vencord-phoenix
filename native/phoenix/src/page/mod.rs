@@ -8,9 +8,12 @@
 //!
 //! Phoenix has a page number for its developers that does nothing, in a category that only Discord's staff can see. Vencord
 //! shows that category under its own name. Its page opens another Developer page, with the rows replaced by Vencord's. The
-//! rows are made by Discord, so they look and work like all others, but send messages that only Vencord handles.
+//! rows are made by Discord, so they look and work like all others, but send messages that only Vencord handles. Every plugin
+//! has its own card, below a search box.
 
+mod cards;
 mod find;
+mod find_cards;
 #[cfg(test)]
 mod tests;
 
@@ -212,6 +215,12 @@ impl Row {
         }
     }
 
+    /// Whether the search box is empty, or has text that is about this plugin
+    fn is_found(&self) -> bool {
+        let options = self.options.iter().flat_map(|option| [option.title, option.description]);
+        cards::is_found(&[self.title, self.description, self.help].into_iter().chain(options).collect::<Vec<_>>())
+    }
+
     fn for_plugin(plugin: &Plugin) -> Self {
         let has_more = plugin.settings.iter().any(|setting| !matches!(setting.kind, Kind::Switch));
         let complete = |text: &str| {
@@ -379,6 +388,7 @@ unsafe extern "C-unwind" fn open_page(out: Pointer, closure: Pointer, app: Point
     let result = unsafe { (page.developer.call)(out, closure, app, d) };
     let view = unsafe { out.byte_add(OPENED_VIEW).cast::<ViewId>().read() };
     VIEW.set(IS_SHOWN.get().then_some(view));
+    cards::clear_query();
     result
 }
 
@@ -489,13 +499,35 @@ fn make_rows(page: &Page) -> Vec<Pointer> {
 
     let make = |item: &Row, description, is_on| make_row(item, description, is_on, theme, search);
     let is_explained = values.0.is_on(EXPLAIN, false);
-    let mut elements = vec![make(&page.explain, page.explain.description, is_explained)];
-    for item in &page.rows {
+    let explain = make(&page.explain, page.explain.description, is_explained);
+    // Discord's own search hides rows too
+    let has_search = !explain.is_null();
+    let mut elements = Vec::new();
+    if has_search && let Some(cards) = &page.found.cards {
+        elements.extend(cards.make_search_box(page, theme));
+    }
+    elements.push(explain);
+
+    let mut has_plugins = false;
+    for item in page.rows.iter().filter(|item| item.is_found()) {
+        has_plugins = true;
         let is_on = item.is_required || values.0.is_on(item.key, item.is_on_by_default);
-        elements.push(make(item, if is_explained { item.help } else { item.description }, is_on));
+        let mut rows = vec![make(item, if is_explained { item.help } else { item.description }, is_on)];
         for option in item.options.iter().filter(|_| is_on) {
-            elements.push(make(option, option.description, values.0.is_on(option.key, option.is_on_by_default)));
+            rows.push(make(option, option.description, values.0.is_on(option.key, option.is_on_by_default)));
         }
+        rows.retain(|row| !row.is_null());
+        let card = page.found.cards.as_ref().filter(|_| !rows.is_empty());
+        match card.and_then(|cards| cards.make_card(page, &rows, theme)) {
+            Some(card) => elements.push(card),
+            None => elements.extend(rows),
+        }
+    }
+    if has_search
+        && !has_plugins
+        && let Some(cards) = &page.found.cards
+    {
+        elements.push(cards.make_text(page, "No plugins match your search.", theme));
     }
     elements.retain(|element| !element.is_null());
     elements
@@ -551,6 +583,13 @@ unsafe extern "C" fn on_children() {
 unsafe extern "C-unwind" fn on_receive(closure: Pointer, received: *const Received, window: Pointer, app: Pointer) {
     let received = unsafe { &*received };
     if !std::ptr::eq(received.table, &MESSAGE_TABLE) {
+        // Nothing else on this page sends what the search box does
+        if let Some(page) = page()
+            && let Some(cards) = &page.found.cards
+            && cards::receive_query(cards, received)
+        {
+            return redraw(page, app);
+        }
         return unsafe { receive()(closure, received, window, app) };
     }
 
@@ -583,6 +622,12 @@ pub fn install(found: Found, folder: &Path) -> Result<(), String> {
         (found.receive, on_receive as Pointer, &receive::ORIGINAL),
     ];
 
+    if found.cards.is_none() {
+        files::log(
+            "warn",
+            "[Loader] The plugins in Discord's settings have no cards and search box, because those changed",
+        );
+    }
     let rows = read_plugins(folder)?.iter().map(Row::for_plugin).collect();
     let description = "Shows how every plugin on this page works, instead of a short description.".to_owned();
     let explain = Row::new(EXPLAIN, "Explain what each plugin does".to_owned(), description, false);

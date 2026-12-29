@@ -16,7 +16,10 @@ use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Reg
 use memchr::memmem;
 use serde::{Deserialize, Serialize};
 
-use super::{DEVELOPER, OPENED_VIEW, PAGE};
+use super::{
+    DEVELOPER, OPENED_VIEW, PAGE,
+    find_cards::{APP, Cards, SEARCH_PARENT, find_cards},
+};
 use crate::locate::{Image, Program, call, decode, function, loaded};
 
 /// Offsets from the start of the loaded program.
@@ -51,6 +54,8 @@ pub struct Found {
     pub receive: usize,
     /// `fn(app, id, generation)`, draws a view again
     pub notify: usize,
+    /// Without these, the page is a plain list
+    pub cards: Option<Cards>,
 }
 
 /// Code of the two functions that make a row, without addresses. The loader passes the same structures to `switch`.
@@ -289,10 +294,11 @@ fn search(image: &Image) -> Result<Found, &'static str> {
     let text = |text: &str| image.find_constant(text.as_bytes()).unwrap_or_default();
     let names = [text("Phoenix Dev"), text("Registered Games")];
     let (devmode, developer_page, card) = (text("set-devmode"), text("developer-page"), text("us-profile-card-list"));
+    let (app, apps) = (text(APP), text(SEARCH_PARENT));
     let categories = categories(image).filter(|found| !found.is_empty()).ok_or("the categories")?;
 
     let mut targets: Vec<usize> = categories.iter().map(|category| category.0).collect();
-    for texts in [&names[0], &names[1], &devmode, &developer_page, &card] {
+    for texts in [&names[0], &names[1], &devmode, &developer_page, &card, &app, &apps] {
         targets.extend(texts);
     }
     let mut users = BTreeMap::<usize, BTreeSet<usize>>::new();
@@ -347,6 +353,8 @@ fn search(image: &Image) -> Result<Found, &'static str> {
     let (insert, open_table) = find_open(image).ok_or("the list of pages")?;
     let notify = find_notify(image).ok_or("how to draw a page again")?;
 
+    let cards = using(&[&app]).zip(using(&[&apps])).and_then(|(app, apps)| find_cards(image, app, apps));
+
     Ok(Found {
         label,
         filter,
@@ -364,6 +372,7 @@ fn search(image: &Image) -> Result<Found, &'static str> {
         drop_element: rows.drop_element,
         receive,
         notify,
+        cards,
     })
 }
 

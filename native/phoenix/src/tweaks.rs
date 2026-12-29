@@ -160,8 +160,9 @@ fn search_folders(image: &Image) -> Option<usize> {
     let code = function(image, folder)?;
 
     // The opening animation goes from 0 to 1, and only an open folder has nothing but the open icon
-    let jumps = code.windows(2).filter_map(|pair| {
-        let [compare, jump] = pair else { return None };
+    let jumps = code.iter().enumerate().filter_map(|(index, compare)| {
+        // Something can be copied in between, which doesn't change the result
+        let jump = code[index + 1..].iter().take(4).find(|i| i.mnemonic() != Mnemonic::Mov)?;
         let compares_with_one = compare.mnemonic() == Mnemonic::Ucomiss
             && compare.is_ip_rel_memory_operand()
             && image.constant(compare.ip_rel_memory_address() as usize, 4) == Some(&1_f32.to_le_bytes());

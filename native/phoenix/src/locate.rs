@@ -324,7 +324,7 @@ mod tests {
         found.events.unwrap();
         found.history.unwrap();
         assert!(found.bar.unwrap().list_buttons.is_some());
-        found.page.unwrap();
+        assert!(found.page.unwrap().cards.is_some());
         found.timers.unwrap();
         found.counts.unwrap();
         found.folders.unwrap();

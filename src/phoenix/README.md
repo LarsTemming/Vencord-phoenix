@@ -29,7 +29,7 @@ If Discord crashes, or you close it while it doesn't respond, Vencord pauses: Di
 
 Plugins and options that are switches are in Discord's own settings, on the page **Plugins** under **Vencord**. The settings window has all options.
 
-To see what a plugin does and how to use it, turn on **Explain what each plugin does** at the top of that page, or open **What does this do?** below a plugin in the settings window.
+Every plugin there has its own card with what it does, and the search box at the top finds plugins by name, description or option. To see more about how to use them, turn on **Explain what each plugin does** at the top of that page, or open **What does this do?** below a plugin in the settings window.
 
 Both edit `%LOCALAPPDATA%\VencordPhoenix\settings.json`. You can also edit that file yourself. Changes apply when it is saved. `vencord.log` in the same folder shows what Vencord is doing.
 
@@ -105,7 +105,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - Phoenix can translate messages itself, but only for Discord's staff, with a server of Discord. While Translate is on, a button in that bar starts the same translation, and the loader gives Phoenix the text from Google in place of that request. Discord's server is never asked, and other things for staff stay hidden.
 - Activities on your profile use the local connection that Discord has for games. Each version of Discord has its own, so the loader uses the first one that belongs to the program it is in. Others only see them if you share your activity in Discord's settings.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
-- The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
+- The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. The cards and the search box come from the page with authorized apps in the same way, and without those the page is a plain list. If anything else is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.
 
 `pnpm test:phoenixLoader` tests all of this on a small program that sends requests like Phoenix does, without starting Discord. `cargo test` in `native/phoenix` checks whether the installed versions of Phoenix are supported.
