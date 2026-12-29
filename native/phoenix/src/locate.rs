@@ -217,6 +217,15 @@ pub fn loaded(instruction: &Instruction) -> Option<usize> {
         .then(|| instruction.ip_rel_memory_address() as usize)
 }
 
+pub fn calls(image: &Image, start: usize) -> Option<Vec<usize>> {
+    Some(function(image, start)?.iter().filter_map(call).collect())
+}
+
+pub fn only<T>(found: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut found = found.into_iter();
+    found.next().filter(|_| found.next().is_none())
+}
+
 /// The file of a program. Reading that instead of the running program doesn't add all of its code to Discord's memory use.
 pub struct Program(Mmap);
 
@@ -272,7 +281,7 @@ impl Program {
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, menus, page, requests, timers, tweaks};
+    use crate::{events, menus, page, requests, timers, translate, tweaks};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -288,8 +297,11 @@ mod tests {
                     let page = page::find(&path);
                     let timers = timers::find(&path);
                     let (counts, folders) = (tweaks::find_counts(&path), tweaks::find_folders(&path));
+                    let translator = translate::find(&path);
                     println!("{}: requests {requests:x?}, events {events:x?}", path.display());
-                    println!("{menus:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}");
+                    println!(
+                        "{menus:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}\n{translator:x?}"
+                    );
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
                     menus.unwrap();
@@ -297,6 +309,7 @@ mod tests {
                     timers.unwrap();
                     counts.unwrap();
                     folders.unwrap();
+                    translator.unwrap();
                 }
             }
         }

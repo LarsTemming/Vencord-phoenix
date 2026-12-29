@@ -54,6 +54,7 @@ These work:
 | SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
 | SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
+| Translate | Only messages you receive or sent, not what you are typing. Uses Google Translate, without DeepL or Kagi, and always detects the language. The translation replaces the message until you choose **Revert Translation**. Discord's notice names its own language, also if you picked another one |
 | Unindent | Messages from the history keep their indentation, only new ones are changed |
 
 These add something to copy to the menu you get by right-clicking a message, in a submenu called **Vencord**:
@@ -90,6 +91,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The counts of friend and message requests come from three small functions, which the loader finds by the buttons that use them. It passes 0 to them, like when there are no requests.
 - Folders get a plain icon by changing one jump in memory, which normally depends on whether a folder is open. The loader only changes it if it is exactly as expected, and restores it when you turn the plugin off.
+- Phoenix can translate messages itself, but only for Discord's staff, with a server of Discord. While Translate is on, the loader shows the menu entry to you too, and gives Phoenix the text from Google in place of that request. Discord's server is never asked, and other things for staff stay hidden.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.

@@ -10,6 +10,12 @@ use std::{env, fs, io, path::PathBuf, sync::LazyLock, time::SystemTime};
 
 /// Holds the settings and the log.
 pub static DATA_DIR: LazyLock<PathBuf> = LazyLock::new(|| {
+    // Tests must never change the settings of whoever runs them
+    if cfg!(test) {
+        let dir = env::temp_dir().join(format!("vencord-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("tests need a folder");
+        return dir;
+    }
     let dir = env::var_os("VENCORD_USER_DATA_DIR").map_or_else(
         || PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default()).join("VencordPhoenix"),
         PathBuf::from,

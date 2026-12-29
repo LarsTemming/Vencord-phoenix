@@ -5,8 +5,8 @@
  */
 
 // The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `ui` and `commands` are
-// missing, because the loader has no hooks for those parts of Phoenix yet. `menus`, `disableCallIdle`, `hideCount` and
-// `plainFolderIcons` are there if it found them
+// missing, because the loader has no hooks for those parts of Phoenix yet. `menus`, `disableCallIdle`, `hideCount`,
+// `plainFolderIcons` and `translateMessages` are there if it found them
 
 (() => {
     const native = globalThis.__native;
@@ -20,8 +20,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const { __hasEvents: hasEvents, __hasMenus: hasMenus, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders } = globalThis;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus", "__hasTimers", "__hasCounts", "__hasFolders"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasMenus: hasMenus, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -48,6 +48,7 @@
     const sendHooks = [];
     const requestHooks = [];
     const messageCopies = [];
+    const translators = [];
 
     const gateway = !hasEvents ? {} : Object.fromEntries(Object.entries({
         messageCreate: "MESSAGE_CREATE",
@@ -199,6 +200,16 @@
                 return () => native.usePlainFolders(false);
             }
         },
+        ...hasTranslator && {
+            translateMessages(translate) {
+                const remove = addTo(translators, translate);
+                native.setTranslating(true);
+                return () => {
+                    remove();
+                    native.setTranslating(translators.length > 0);
+                };
+            }
+        },
         ...hasMenus && { menus: { addMessageCopy: options => addTo(messageCopies, options) } },
         discord: { onRequest: (filter, handler) => addTo(requestHooks, { filter, handler }) }
     };
@@ -255,6 +266,19 @@
                 }
             });
             native.reply(id, "replace", JSON.stringify(entries));
+        },
+        translate(id, text, language) {
+            const run = async () => {
+                const result = await translators.at(-1)(text, language);
+                if (typeof result !== "string") throw new TypeError("the translation is not a text");
+                return result;
+            };
+            run()
+                .catch(e => {
+                    log("error")("[Loader] A plugin failed to translate a message", e);
+                    return text;
+                })
+                .then(result => native.finishTranslation(id, result));
         },
         settle(id, result) {
             waiting.get(id)?.(JSON.parse(result));

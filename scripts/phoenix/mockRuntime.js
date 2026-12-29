@@ -8,7 +8,7 @@
 
 const mock = {
     values: {}, schema: {}, storage: {}, logs: [], hooks: {}, sendHooks: [], requestHooks: [], commands: new Map(),
-    actions: [], accessories: [], buttons: [], messageCopies: [], local: [], requests: [], toasts: [], enqueued: [],
+    actions: [], accessories: [], buttons: [], messageCopies: [], translators: [], local: [], requests: [], toasts: [], enqueued: [], fetched: [],
     tweaks: new Set(), unload: [], replies: {}, restartRequested: false,
 
     toggle(plugin, enabled) {
@@ -74,7 +74,12 @@ const runtime = (() => {
         enqueue: ({ name }, payload) => { mock.enqueued.push([name, payload]); },
         here: () => ({ channelId: "1", guildId: null, userId: "99" }),
         onUnload: cleanup => { mock.unload.push(cleanup); },
-        fetch: async url => response(200, mock.replies[url]),
+        async fetch(url) {
+            mock.fetched.push(url);
+            const reply = mock.replies[url.split("?", 1)[0]];
+            if (reply instanceof Error) throw reply;
+            return response(reply ? 200 : 503, reply);
+        },
         log: { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") },
         storage: {
             get: key => mock.storage[key] && JSON.parse(mock.storage[key]),
@@ -114,6 +119,7 @@ const runtime = (() => {
         disableCallIdle: tweak,
         hideCount: tweak,
         plainFolderIcons: () => tweak("folders"),
+        translateMessages: translate => add(mock.translators, translate),
         menus: { addMessageCopy: options => add(mock.messageCopies, options) },
         ui: {
             addComposerButton: button => add(mock.buttons, button),

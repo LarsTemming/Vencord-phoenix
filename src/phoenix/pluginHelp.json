@@ -14,6 +14,7 @@
     "SilentMessageToggle": "Every message you send while this is on is silent, as if you started it with @silent. People still get the message, but no notification. Turn it off to send normal messages again.",
     "SilentTyping": "Others don't see that you are typing. You still see it when they are. You can choose channels where others do see it.",
     "TextReplace": "Changes text in your messages when you send them. For example, with the rule omw => on my way, every omw you send becomes \"on my way\".",
+    "Translate": "Right-click a message and choose Translate to see it in your language, right in the chat. Only you see that, and Revert Translation shows the original again. The text of a message goes to Google Translate when you choose this, and never before. The settings window lets you pick another language than Discord's.",
     "Unindent": "Removes extra spaces at the start of lines in code blocks, if every line has them. Works for messages you send and for new messages from others.",
     "ViewIcons": "Right-click a message and choose Vencord > Copy Avatar URL to copy a link to the profile picture of who sent it, in full size. Paste it in your browser to see it. Only works for messages that arrived while this was on.",
     "ViewRaw": "Right-click a message and choose Vencord to copy its text exactly as it was written, with all formatting characters, or everything Discord knows about it as JSON. Only works for messages that arrived while this was on.",

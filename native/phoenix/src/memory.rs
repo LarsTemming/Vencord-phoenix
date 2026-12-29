@@ -10,7 +10,10 @@
 use std::{
     arch::asm,
     ffi::c_void,
-    sync::atomic::{AtomicPtr, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicPtr, Ordering},
+    },
 };
 
 use minhook::MinHook;
@@ -78,6 +81,17 @@ pub fn free(data: *mut u8) {
 /// Where an offset of the program is loaded.
 pub fn address(offset: usize) -> *mut u8 {
     unsafe { GetModuleHandleW(std::ptr::null()).cast::<u8>().add(offset) }
+}
+
+/// Whether an address is somewhere in the loaded program.
+pub fn is_in_program(target: usize) -> bool {
+    static SIZE: OnceLock<usize> = OnceLock::new();
+    let size = SIZE.get_or_init(|| {
+        let field = |offset: usize| Some(u32::from_le_bytes(read(address(offset), 4)?.try_into().ok()?) as usize);
+        // The headers have the offset of the main one, which has the size
+        field(0x3c).and_then(|header| field(header + 80)).unwrap_or(0)
+    });
+    target.checked_sub(address(0) as usize).is_some_and(|offset| offset < *size)
 }
 
 /// Changes two bytes of code in one step, so that other threads see either the old or the new instruction.

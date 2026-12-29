@@ -106,6 +106,34 @@ const scenarios = (() => {
             equal(await send(1), plain);
         }),
 
+        "Translate asks Google and shows problems in the message": withPlugin("Translate", async () => {
+            const service = "https://translate-pa.googleapis.com/v1/translate";
+            const [translate] = mock.translators;
+            mock.replies[service] = { translation: "hallo & dag", sourceLanguage: "en" };
+            equal(await translate("hi & bye?\n#1", "en-US"), "hallo & dag");
+            equal(mock.fetched.at(-1).endsWith("&query.sourceLanguage=auto&query.targetLanguage=en-US&query.text=hi%20%26%20bye%3F%0A%231"), true);
+
+            mock.set("Translate", "receivedOutput", "nl");
+            await translate("hi", "en-US");
+            equal(mock.fetched.at(-1).includes("&query.targetLanguage=nl&"), true);
+            mock.set("Translate", "receivedOutput", "");
+
+            const note = reason => `secret\n-# Could not translate this: ${reason}. Revert the translation to try again.`;
+            for (const [reply, reason] of [
+                [undefined, "Google Translate answered with status 503"],
+                [{}, "Google Translate didn't answer with a translation"],
+                [new Error("Failed to fetch https://example.com/?text=secret"), "Google Translate can't be reached"]
+            ]) {
+                mock.replies[service] = reply;
+                equal(await translate("secret", "nl"), note(reason));
+            }
+            const logs = mock.logs.splice(0).map(([, text]) => text).join();
+            equal([logs.includes("Could not translate"), logs.includes("secret")], [true, false]);
+
+            mock.toggle("Translate", false);
+            equal(mock.translators.length, 0);
+        }),
+
         "NoReplyMention only changes replies": withPlugin("NoReplyMention", async () => {
             const send = async body => JSON.parse((await mock.request("POST", "/channels/1/messages", JSON.stringify(body))).body);
 

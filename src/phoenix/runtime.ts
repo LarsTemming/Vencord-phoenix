@@ -143,6 +143,11 @@ export interface PhoenixRuntime {
     hideCount?(count: "friendRequests" | "messageRequests"): Remover;
     /** Missing if the loader doesn't know the list of servers in this Phoenix build */
     plainFolderIcons?(): Remover;
+    /**
+     * Adds "Translate" to the menu of messages, which shows the returned text in the message until you revert it.
+     * `language` is Discord's, like "en-US". Missing if the loader doesn't know the translations of this Phoenix build
+     */
+    translateMessages?(translate: (text: string, language: string) => Promise<string>): Remover;
     /** Missing until the loader can change the rest of Phoenix's interface */
     readonly ui: {
         addComposerButton(options: { icon: string; label: string; tint?: number; onPress(ctx: UiContext): void; }): ComposerButton;

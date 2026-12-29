@@ -21,6 +21,7 @@ import sendTimestamps from "./plugins/sendTimestamps";
 import silentMessageToggle from "./plugins/silentMessageToggle";
 import silentTyping from "./plugins/silentTyping";
 import textReplace from "./plugins/textReplace";
+import translate from "./plugins/translate";
 import unindent from "./plugins/unindent";
 import unsuppressEmbeds from "./plugins/unsuppressEmbeds";
 
@@ -43,6 +44,7 @@ initPlugins([
     ...phoenix.disableCallIdle ? [disableCallIdle] : [],
     ...phoenix.hideCount ? [noPendingCount] : [],
     ...phoenix.plainFolderIcons ? [plainFolderIcon] : [],
+    ...phoenix.translateMessages ? [translate] : [],
     ...phoenix.commands ? commandPlugins : [],
     ...phoenix.ui ? interfacePlugins : []
 ].sort((a, b) => a.name.localeCompare(b.name)));

@@ -20,7 +20,7 @@ use std::{
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::{Value, json};
 
-use crate::{events::SUBSCRIBED, files, timers, tweaks};
+use crate::{events::SUBSCRIBED, files, timers, translate, tweaks};
 
 const SETTINGS: &str = "settings.json";
 const STORAGE: &str = "storage.json";
@@ -57,6 +57,12 @@ enum Event {
     Menu {
         message: String,
         reply: Sender<Verdict>,
+    },
+    /// Someone chose "Translate" for a message
+    Translate {
+        id: u32,
+        text: String,
+        language: String,
     },
     /// The result of a `fetch`, as JSON
     Settle {
@@ -135,6 +141,12 @@ pub fn message_menu(message: u64) -> Option<String> {
     }
 }
 
+/// Asks plugins for a translation, which they give to `translate::finish`. Returns whether they are running.
+pub fn translate(id: u32, text: &str, language: &str) -> bool {
+    let event = Event::Translate { id, text: text.into(), language: language.into() };
+    EVENTS.get().is_some_and(|events| events.send(event).is_ok())
+}
+
 fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     let native = Object::new(ctx.clone())?;
     native.set("log", Function::new(ctx.clone(), |level: String, text: String| files::log(&level, &text))?)?;
@@ -162,6 +174,8 @@ fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             }
         })?,
     )?;
+    native.set("setTranslating", Function::new(ctx.clone(), translate::set_on)?)?;
+    native.set("finishTranslation", Function::new(ctx.clone(), translate::finish)?)?;
     native.set(
         "sleep",
         Function::new(ctx.clone(), |id: u32, ms: f64| {
@@ -257,6 +271,7 @@ impl Engine {
                     REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
                     self.call("menu", (next_id, message));
                 }
+                Ok(Event::Translate { id, text, language }) => self.call("translate", (id, text, language)),
                 Ok(Event::Settle { id, result }) => self.call("settle", (id, result)),
                 Err(RecvTimeoutError::Timeout) => {
                     let modified = files::modified(SETTINGS);
@@ -288,6 +303,7 @@ pub struct Features {
     pub timers: bool,
     pub counts: bool,
     pub folders: bool,
+    pub translator: bool,
 }
 
 pub fn start(bundle: String, features: Features) -> Result<(), String> {
@@ -315,6 +331,7 @@ pub fn start(bundle: String, features: Features) -> Result<(), String> {
                 ctx.globals().set("__hasTimers", features.timers)?;
                 ctx.globals().set("__hasCounts", features.counts)?;
                 ctx.globals().set("__hasFolders", features.folders)?;
+                ctx.globals().set("__hasTranslator", features.translator)?;
                 ctx.eval::<(), _>(include_str!("host.js"))
             });
             engine.run("vencord.js", |ctx| ctx.eval::<(), _>(bundle));

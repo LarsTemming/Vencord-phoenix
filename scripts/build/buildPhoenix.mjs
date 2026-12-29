@@ -73,6 +73,7 @@ function writePluginList() {
         disableCallIdle: ignore,
         hideCount: ignore,
         plainFolderIcons: ignore,
+        translateMessages: ignore,
         discord: { onRequest: ignore }
     };
     runInContext(readFileSync("dist/phoenix/vencord.js", "utf-8"), createContext({ phoenix }));

@@ -12,6 +12,7 @@ use std::{cell::RefCell, env, fs, hint::black_box, slice, str};
 use iced_x86::{Decoder, DecoderOptions};
 
 use super::*;
+use crate::shared::DATA_DIR;
 
 thread_local! {
     static STAFF: Cell<bool> = const { Cell::new(false) };
@@ -337,12 +338,10 @@ const PLUGINS: &str = r#"[
 
 #[test]
 fn adds_a_page() {
-    let folder = env::temp_dir().join(format!("vencord-page-{}", std::process::id()));
-    fs::create_dir_all(&folder).unwrap();
+    let folder = &*DATA_DIR;
+    assert!(folder.starts_with(env::temp_dir()));
     fs::write(folder.join("plugins.json"), PLUGINS).unwrap();
     fs::write(folder.join("settings.json"), r#"{ "Other": 5 }"#).unwrap();
-    // Nothing else in the tests of this library uses the settings
-    unsafe { env::set_var("VENCORD_USER_DATA_DIR", &folder) };
 
     let base = unsafe { GetModuleHandleW(null()) } as usize;
     let offset = |address: Pointer| address as usize - base;
@@ -365,7 +364,7 @@ fn adds_a_page() {
         notify: offset(fake_notify as Pointer),
     };
     assert_eq!((sidebar_pages(), titles().len(), open_settings()), (vec![], 1, (vec![16, 17], 1)));
-    install(found, &folder).unwrap();
+    install(found, folder).unwrap();
 
     // Staff keep their own page
     STAFF.set(true);
@@ -446,5 +445,6 @@ fn adds_a_page() {
     assert_eq!(titles(), [("Developer Mode".to_owned(), false)]);
     assert!(open(25));
     assert_eq!(titles().len(), 5);
-    fs::remove_dir_all(folder).unwrap();
+    // Other tests can still be using the log
+    let _ = fs::remove_dir_all(folder);
 }

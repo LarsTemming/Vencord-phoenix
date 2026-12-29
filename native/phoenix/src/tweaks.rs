@@ -19,7 +19,7 @@ use iced_x86::Mnemonic;
 use memchr::memmem;
 
 use crate::{
-    locate::{Image, Program, call, function},
+    locate::{Image, Program, call, calls, function, only},
     memory,
 };
 
@@ -103,15 +103,6 @@ unsafe extern "C-unwind" fn count_all(state: *const c_void) -> u32 {
         [false, true] => count(&COUNT_FRIENDS),
         [true, true] => 0,
     }
-}
-
-fn calls(image: &Image, start: usize) -> Option<Vec<usize>> {
-    Some(function(image, start)?.iter().filter_map(call).collect())
-}
-
-fn only<T>(found: impl IntoIterator<Item = T>) -> Option<T> {
-    let mut found = found.into_iter();
-    found.next().filter(|_| found.next().is_none())
 }
 
 fn search_counts(image: &Image) -> Option<Counts> {
