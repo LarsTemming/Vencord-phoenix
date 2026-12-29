@@ -183,6 +183,14 @@ const scenarios = (() => {
             equal((await next()).assets, { large_image: "listenbrainz-large" });
             equal(mock.activities.MusicRichPresence.details_url, "https://listenbrainz.org/track/r2/");
 
+            // It tries again if MusicBrainz was too busy
+            const { "https://musicbrainz.org/ws/2/recording/": found, ...others } = mock.replies;
+            mock.replies = others;
+            listen("Busy");
+            equal((await next()).details_url, undefined);
+            mock.replies["https://musicbrainz.org/ws/2/recording/"] = found;
+            equal((await next()).details_url, "https://listenbrainz.org/track/r/");
+
             listen();
             equal(await next(), undefined);
 

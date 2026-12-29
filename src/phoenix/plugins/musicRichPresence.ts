@@ -204,17 +204,18 @@ async function getListenBrainzTrack(username: string): Promise<Track | undefined
     const metadata = listen?.playing_now && listen.track_metadata;
     if (!metadata?.track_name) return;
 
-    // Only once for each track
+    // Only once for each track, unless MusicBrainz is too busy, which is often
     const track = JSON.stringify([metadata.track_name, metadata.artist_name, metadata.release_name]);
     if (lastLinks?.track !== track) {
-        const links = await findLinks(metadata).catch(e => {
-            logger.warn("Could not find the links and cover of a track", e);
-            return {};
-        });
-        lastLinks = { track, links };
+        lastLinks = undefined;
+        try {
+            lastLinks = { track, links: await findLinks(metadata) };
+        } catch (e) {
+            logger.debug("Could not find the links and cover of a track yet", e);
+        }
     }
 
-    const { links } = lastLinks!;
+    const links = lastLinks?.links ?? {};
     return {
         ...links,
         name: metadata.track_name,
