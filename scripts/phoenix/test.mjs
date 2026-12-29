@@ -39,7 +39,7 @@ async function testHost() {
         usePlainFolders: isPlain => { hidden.folders = isPlain; },
         reply: (...reply) => replies.push(reply)
     };
-    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasMenus: true, __hasTimers: true, __hasCounts: true, __hasFolders: true, __hasTranslator: true });
+    const host = createContext({ __native: native, __settings: JSON.stringify(settings), __storage: "", __hasEvents: true, __hasButtons: true, __hasTimers: true, __hasCounts: true, __hasFolders: true, __hasTranslator: true });
     for (const file of ["../../native/phoenix/src/host.js", "../../dist/phoenix/vencord.js"]) {
         runInContext(readFileSync(resolve(import.meta.dirname, file), "utf-8"), host, { filename: file });
     }
@@ -50,9 +50,9 @@ async function testHost() {
 
     const message = { id: "2", channel_id: "1", content: "hi", author: { id: "5", username: "someone" } };
     host.__host.event(1, "MESSAGE_CREATE", JSON.stringify(message));
-    host.__host.menu(2, "2");
-    host.__host.menu(3, "3");
-    const copies = [["Copy Raw Content", "hi"], ["Copy Message JSON", JSON.stringify(message, null, 4)]];
+    host.__host.buttons(2, "2");
+    host.__host.buttons(3, "3");
+    const copies = [["Copy Raw Content", "Text", "hi"], ["Copy Message JSON", "AngleBrackets", JSON.stringify(message, null, 4)]];
     deepEqual(replies, [[1, "send", undefined], [2, "replace", JSON.stringify(copies)], [3, "replace", "[]"]]);
 
     host.__host.request(4, "POST", "/channels/1/messages", '{"content":"hi"}');

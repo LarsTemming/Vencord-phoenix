@@ -221,6 +221,27 @@ pub fn calls(image: &Image, start: usize) -> Option<Vec<usize>> {
     Some(function(image, start)?.iter().filter_map(call).collect())
 }
 
+/// The functions in the tables for closures that `start` uses, if the closure has this size. A table has a function to
+/// drop it, its size and its alignment, and then one for each way to call it.
+pub fn vtables(image: &Image, start: usize, size: usize) -> Option<Vec<[usize; 3]>> {
+    const POINTER_SIZE: usize = 8;
+    let base = image.base()?;
+    let word = |table: usize, index: usize| image.word(table + index * POINTER_SIZE);
+    let mut tables: Vec<usize> = function(image, start)?.iter().filter_map(loaded).collect();
+    tables.sort_unstable();
+    tables.dedup();
+    tables.retain(|&table| {
+        table.is_multiple_of(POINTER_SIZE)
+            && [0, 1, 2].map(|index| word(table, index)) == [Some(0), Some(size), Some(POINTER_SIZE)]
+    });
+    let functions = |table: usize| {
+        let [a, b, c] = [3, 4, 5].map(|index| word(table, index)?.checked_sub(base));
+        let functions = [a?, b?, c?];
+        functions.iter().all(|&start| image.code(start, 1).is_some()).then_some(functions)
+    };
+    Some(tables.into_iter().filter_map(functions).collect())
+}
+
 pub fn only<T>(found: impl IntoIterator<Item = T>) -> Option<T> {
     let mut found = found.into_iter();
     found.next().filter(|_| found.next().is_none())
@@ -262,11 +283,6 @@ impl Program {
         self.find(|image| image.callers(function))
     }
 
-    pub fn constant(&self, address: usize, length: usize) -> Option<&[u8]> {
-        let image = Image::parse(&self.0)?;
-        image.bytes(&image.constants)?.get(address.checked_sub(image.constants.address)?..)?.get(..length)
-    }
-
     pub fn code(&self, address: usize, length: usize) -> Option<&[u8]> {
         Image::parse(&self.0)?.code(address, length)
     }
@@ -281,7 +297,7 @@ impl Program {
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, menus, page, requests, timers, translate, tweaks};
+    use crate::{events, hover_bar, page, requests, timers, translate, tweaks};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -293,18 +309,18 @@ mod tests {
                 if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
                     let requests = requests::find(&path);
                     let events = events::find(&path);
-                    let menus = menus::find(&path);
+                    let bar = hover_bar::find(&path);
                     let page = page::find(&path);
                     let timers = timers::find(&path);
                     let (counts, folders) = (tweaks::find_counts(&path), tweaks::find_folders(&path));
                     let translator = translate::find(&path);
                     println!("{}: requests {requests:x?}, events {events:x?}", path.display());
                     println!(
-                        "{menus:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}\n{translator:x?}"
+                        "{bar:x?}\n{page:x?}\ntimers {timers:x?}, {counts:x?}, folders {folders:x?}\n{translator:x?}"
                     );
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
-                    menus.unwrap();
+                    bar.unwrap();
                     page.unwrap();
                     timers.unwrap();
                     counts.unwrap();

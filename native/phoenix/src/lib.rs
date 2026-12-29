@@ -6,16 +6,16 @@
 
 //! The part of Vencord that runs inside Discord Phoenix. It runs `vencord.js` in QuickJS and lets it see, change and
 //! block the requests Phoenix sends to Discord's API, see and change the events Discord
-//! sends back, add to the menu of messages, translate them, hold the timers that end calls, and hide small parts of its
+//! sends back, add buttons to messages, translate them, hold the timers that end calls, and hide small parts of its
 //! interface.
 
 mod codec;
 mod engine;
 mod events;
 mod files;
+mod hover_bar;
 mod locate;
 mod memory;
-mod menus;
 mod page;
 mod requests;
 #[allow(dead_code)]
@@ -57,9 +57,9 @@ pub extern "system" fn vencord_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -
 fn load(library: HMODULE) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let folder = files::folder(library);
-    let (requests, events, menus, timers, counts, folders, translator, page) = thread::scope(|scope| {
+    let (requests, events, bar, timers, counts, folders, translator, page) = thread::scope(|scope| {
         let events = scope.spawn(|| events::find(&program));
-        let menus = scope.spawn(|| menus::find(&program));
+        let bar = scope.spawn(|| hover_bar::find(&program));
         let timers = scope.spawn(|| timers::find(&program));
         let counts = scope.spawn(|| tweaks::find_counts(&program));
         let folders = scope.spawn(|| tweaks::find_folders(&program));
@@ -69,7 +69,7 @@ fn load(library: HMODULE) -> Result<(), String> {
         (
             requests,
             events.join().unwrap_or_else(|_| Err("the search failed".into())),
-            menus.join().unwrap_or_else(|_| Err("the search failed".into())),
+            bar.join().unwrap_or_else(|_| Err("the search failed".into())),
             timers.join().unwrap_or_else(|_| Err("the search failed".into())),
             counts.join().unwrap_or_else(|_| Err("the search failed".into())),
             folders.join().unwrap_or_else(|_| Err("the search failed".into())),
@@ -80,11 +80,12 @@ fn load(library: HMODULE) -> Result<(), String> {
 
     let features = engine::Features {
         events: events.is_ok(),
-        menus: menus.is_ok(),
+        buttons: bar.is_ok(),
         timers: timers.is_ok(),
         counts: counts.is_ok(),
         folders: folders.is_ok(),
-        translator: translator.is_ok(),
+        // A button starts these
+        translator: translator.is_ok() && bar.is_ok(),
     };
     engine::start(files::read_bundle(&folder)?, features)?;
     let hooks = requests::install(&requests?)?;
@@ -92,7 +93,7 @@ fn load(library: HMODULE) -> Result<(), String> {
     // Most plugins still work without these
     let others = [
         ("events", events.and_then(events::install)),
-        ("menus", menus.and_then(menus::install)),
+        ("message buttons", bar.and_then(hover_bar::install)),
         ("timers", timers.and_then(timers::install)),
         ("counts", counts.and_then(tweaks::install_counts)),
         ("folders", folders.and_then(tweaks::install_folders)),

@@ -5,7 +5,7 @@
  */
 
 // The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `ui` and `commands` are
-// missing, because the loader has no hooks for those parts of Phoenix yet. `menus`, `disableCallIdle`, `hideCount`,
+// missing, because the loader has no hooks for those parts of Phoenix yet. `messageButtons`, `disableCallIdle`, `hideCount`,
 // `plainFolderIcons` and `translateMessages` are there if it found them
 
 (() => {
@@ -20,8 +20,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const { __hasEvents: hasEvents, __hasMenus: hasMenus, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasButtons: hasButtons, __hasTimers: hasTimers, __hasCounts: hasCounts, __hasFolders: hasFolders, __hasTranslator: hasTranslator } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasButtons", "__hasTimers", "__hasCounts", "__hasFolders", "__hasTranslator"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -47,7 +47,7 @@
     };
     const sendHooks = [];
     const requestHooks = [];
-    const messageCopies = [];
+    const copyButtons = [];
     const translators = [];
 
     const gateway = !hasEvents ? {} : Object.fromEntries(Object.entries({
@@ -211,7 +211,7 @@
                 };
             }
         },
-        ...hasMenus && { menus: { addMessageCopy: options => addTo(messageCopies, options) } },
+        ...hasButtons && { messageButtons: { addCopy: options => addTo(copyButtons, options) } },
         discord: { onRequest: (filter, handler) => addTo(requestHooks, { filter, handler }) }
     };
 
@@ -256,13 +256,13 @@
                 }
             }
         },
-        menu(id, messageId) {
-            const entries = messageCopies.flatMap(({ label, text }) => {
+        buttons(id, messageId) {
+            const entries = copyButtons.flatMap(({ label, icon, text }) => {
                 try {
                     const result = text(messageId);
-                    return typeof result === "string" ? [[label, result]] : [];
+                    return typeof result === "string" ? [[label, icon, result]] : [];
                 } catch (e) {
-                    log("error")(`[Loader] Could not add "${label}" to a menu`, e);
+                    log("error")(`[Loader] Could not add "${label}" to a message`, e);
                     return [];
                 }
             });

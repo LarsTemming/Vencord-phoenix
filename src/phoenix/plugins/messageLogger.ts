@@ -180,8 +180,9 @@ export default definePhoenixPlugin({
 
     setup() {
         // Also has the edits that aren't shown, like those of your own messages
-        const copyEdits = phoenix.menus?.addMessageCopy({
+        const copyEdits = phoenix.messageButtons?.addCopy({
             label: "Copy Edit History",
+            icon: "PaperClock",
             text(messageId) {
                 const logged = messages.get(messageId);
                 return logged?.edits.length ? [...logged.edits, logged.content].join("\n\n") : undefined;

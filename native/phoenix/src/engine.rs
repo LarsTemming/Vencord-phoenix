@@ -29,8 +29,8 @@ const STORAGE: &str = "storage.json";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 /// The same for events. All events after it have to wait too.
 const EVENT_TIMEOUT: Duration = Duration::from_millis(500);
-/// The same for menus. Phoenix can't draw anything in the meantime.
-const MENU_TIMEOUT: Duration = Duration::from_millis(100);
+/// The same for buttons of a message. Phoenix can't draw anything in the meantime.
+const BUTTONS_TIMEOUT: Duration = Duration::from_millis(100);
 /// A plugin that is stuck in a loop is stopped after this time.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -53,12 +53,12 @@ enum Event {
         payload: String,
         reply: Sender<Verdict>,
     },
-    /// The menu of a message was opened
-    Menu {
+    /// The mouse is on a message
+    Buttons {
         message: String,
         reply: Sender<Verdict>,
     },
-    /// Someone chose "Translate" for a message
+    /// Someone clicked on "Translate" for a message
     Translate {
         id: u32,
         text: String,
@@ -131,11 +131,11 @@ pub fn handle_event(name: &str, payload: &str) -> Verdict {
     })
 }
 
-/// Labels and texts of what plugins add to the menu of a message, as JSON.
-pub fn message_menu(message: u64) -> Option<String> {
+/// Labels, icons and texts of the buttons that plugins have for a message, as JSON.
+pub fn message_buttons(message: u64) -> Option<String> {
     let (reply, verdict) = channel();
-    EVENTS.get()?.send(Event::Menu { message: message.to_string(), reply }).ok()?;
-    match verdict.recv_timeout(MENU_TIMEOUT) {
+    EVENTS.get()?.send(Event::Buttons { message: message.to_string(), reply }).ok()?;
+    match verdict.recv_timeout(BUTTONS_TIMEOUT) {
         Ok(Verdict::Replace(entries)) => Some(entries),
         _ => None,
     }
@@ -266,10 +266,10 @@ impl Engine {
                     REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
                     self.call("event", (next_id, name, payload));
                 }
-                Ok(Event::Menu { message, reply }) => {
+                Ok(Event::Buttons { message, reply }) => {
                     next_id += 1;
                     REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
-                    self.call("menu", (next_id, message));
+                    self.call("buttons", (next_id, message));
                 }
                 Ok(Event::Translate { id, text, language }) => self.call("translate", (id, text, language)),
                 Ok(Event::Settle { id, result }) => self.call("settle", (id, result)),
@@ -299,7 +299,7 @@ impl Engine {
 /// The parts of Phoenix that were found, which plugins can use.
 pub struct Features {
     pub events: bool,
-    pub menus: bool,
+    pub buttons: bool,
     pub timers: bool,
     pub counts: bool,
     pub folders: bool,
@@ -327,7 +327,7 @@ pub fn start(bundle: String, features: Features) -> Result<(), String> {
                 ctx.globals().set("__settings", files::read(SETTINGS).unwrap_or_default())?;
                 ctx.globals().set("__storage", files::read(STORAGE).unwrap_or_default())?;
                 ctx.globals().set("__hasEvents", features.events)?;
-                ctx.globals().set("__hasMenus", features.menus)?;
+                ctx.globals().set("__hasButtons", features.buttons)?;
                 ctx.globals().set("__hasTimers", features.timers)?;
                 ctx.globals().set("__hasCounts", features.counts)?;
                 ctx.globals().set("__hasFolders", features.folders)?;

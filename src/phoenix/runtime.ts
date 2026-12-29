@@ -154,10 +154,13 @@ export interface PhoenixRuntime {
         }): Remover;
         list(): { name: string; }[];
     };
-    /** Missing if the loader doesn't know the menus of this Phoenix build */
-    readonly menus?: {
-        /** Adds text to copy to the Vencord submenu of messages. It is left out if `text` returns nothing */
-        addMessageCopy(options: { label: string; text(messageId: string): string | undefined; }): Remover;
+    /** Missing if the loader doesn't know the bar of buttons for messages in this Phoenix build */
+    readonly messageButtons?: {
+        /**
+         * Adds a button that copies text to the bar you get by hovering over a message. It is left out if `text` returns nothing.
+         * `icon` is the name of one of Phoenix's icons, like "MagnifyingGlass"
+         */
+        addCopy(options: { label: string; icon: string; text(messageId: string): string | undefined; }): Remover;
     };
     /** Missing if the loader doesn't know the timers of this Phoenix build */
     disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
@@ -166,7 +169,7 @@ export interface PhoenixRuntime {
     /** Missing if the loader doesn't know the list of servers in this Phoenix build */
     plainFolderIcons?(): Remover;
     /**
-     * Adds "Translate" to the menu of messages, which shows the returned text in the message until you revert it.
+     * Adds a "Translate" button to messages, which shows the returned text in the message until you revert it.
      * `language` is Discord's, like "en-US". Missing if the loader doesn't know the translations of this Phoenix build
      */
     translateMessages?(translate: (text: string, language: string) => Promise<string>): Remover;

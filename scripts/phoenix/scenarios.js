@@ -21,7 +21,7 @@ const scenarios = (() => {
             mock.toggle(name, false);
         }
     };
-    const copies = id => Object.fromEntries(mock.messageCopies.map(({ label, text }) => [label, text(id)]));
+    const copies = id => Object.fromEntries(mock.copyButtons.map(({ label, text }) => [label, text(id)]));
     const action = label => mock.actions.find(a => a.label === label);
     const message = (id, content, extra) => ({ id, channel_id: "1", content, author: { id: "5", username: "someone" }, ...extra });
     const event = (type, properties) => ({ type, properties });
@@ -459,7 +459,7 @@ const scenarios = (() => {
             equal([...mock.tweaks].sort(), ["dmCall", "folders", "friendRequests", "guildAfk", "messageRequests"]);
 
             mock.unload.forEach(cleanup => cleanup());
-            equal([mock.tweaks.size, mock.commands.size, mock.actions.length, mock.accessories.length, mock.buttons.length, mock.messageCopies.length], [0, 0, 0, 0, 0, 0]);
+            equal([mock.tweaks.size, mock.commands.size, mock.actions.length, mock.accessories.length, mock.buttons.length, mock.copyButtons.length], [0, 0, 0, 0, 0, 0]);
         },
 
         "only the invalid rule logged an error"() {

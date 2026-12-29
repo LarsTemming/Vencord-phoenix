@@ -57,10 +57,10 @@ These work:
 | SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
 | SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
-| Translate | Only messages you receive or sent, not what you are typing. Uses Google Translate, without DeepL or Kagi, and always detects the language. The translation replaces the message until you choose **Revert Translation**. Discord's notice names its own language, also if you picked another one |
+| Translate | Only messages you receive or sent, not what you are typing. Uses Google Translate, without DeepL or Kagi, and always detects the language. The translation replaces the message until you click on **Revert Translation**, which the button **Translate** turns into. Discord's notice names its own language, also if you picked another one |
 | Unindent | Messages from the history keep their indentation, only new ones are changed |
 
-These add something to copy to the menu you get by right-clicking a message, in a submenu called **Vencord**:
+These add a button that copies something to the bar you get by hovering over a message, before Discord's **More**:
 
 | Plugin | Differences from regular Vencord |
 | --- | --- |
@@ -71,14 +71,14 @@ These add something to copy to the menu you get by right-clicking a message, in 
 | ViewRaw | Copies the raw content or the JSON of a message, but doesn't show it |
 | VoiceDownload | Copies a link to a voice message, to download it in your browser |
 
-They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get the submenu.
+They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get these buttons. They aren't there while you hold shift either, because Discord then shows more of its own.
 
 MessageLogger works by turning deletes into edits before Phoenix sees them, so it has some limits:
 
 - It only knows messages that arrived while Vencord was running, up to 5000. Messages from the history are deleted as usual.
 - The log is gone once Phoenix loads the channel from Discord again.
 - Messages that are deleted in bulk, for example by a moderation bot, are not kept.
-- Your own messages don't show their edit history. **Vencord** > **Copy Edit History** in their menu has it.
+- Your own messages don't show their edit history. The button **Copy Edit History** has it when you hover over them.
 
 These are ported, but stay off until the loader can reach more of Phoenix:
 
@@ -90,13 +90,13 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - The background program or `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
-- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, the plugins that change messages you get and those for the menu of messages stop working, and NoReplyMention and Unindent only change what you send.
-- The submenu for messages is Discord's own "Message Details", which normally only shows up for messages with emojis. The loader finds the functions that make it by the texts in them, and adds to its list. If anything is different, only the plugins that need it are missing.
+- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, the plugins that change messages you get and those that copy something of a message stop working, and NoReplyMention and Unindent only change what you send.
+- The bar for a message is made by one function per button. The loader finds the one for "More" by its name, and adds Vencord's buttons before it with the function that makes all of them. A click is a message with the number of the button, and the loader handles those with a number that Discord doesn't use. If anything is different, only the plugins that need it are missing.
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The counts of friend and message requests come from three small functions, which the loader finds by the buttons that use them. It passes 0 to them, like when there are no requests.
 - Folders get a plain icon by changing one jump in memory, which normally depends on whether a folder is open. The loader only changes it if it is exactly as expected, and restores it when you turn the plugin off.
 - Notes and previews below messages are embeds that the loader adds to a message before Phoenix sees it. Phoenix draws them like those of bots.
-- Phoenix can translate messages itself, but only for Discord's staff, with a server of Discord. While Translate is on, the loader shows the menu entry to you too, and gives Phoenix the text from Google in place of that request. Discord's server is never asked, and other things for staff stay hidden.
+- Phoenix can translate messages itself, but only for Discord's staff, with a server of Discord. While Translate is on, a button in that bar starts the same translation, and the loader gives Phoenix the text from Google in place of that request. Discord's server is never asked, and other things for staff stay hidden.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.

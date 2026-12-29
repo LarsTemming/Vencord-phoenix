@@ -69,7 +69,7 @@ function writePluginList() {
         storage: { get: ignore, set: ignore },
         settings: { define: definition => { schema = definition; return {}; } },
         messages: { onSend: ignore },
-        menus: { addMessageCopy: ignore },
+        messageButtons: { addCopy: ignore },
         disableCallIdle: ignore,
         hideCount: ignore,
         plainFolderIcons: ignore,

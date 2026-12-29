@@ -8,7 +8,7 @@
 
 const mock = {
     values: {}, schema: {}, storage: {}, logs: [], hooks: {}, sendHooks: [], requestHooks: [], commands: new Map(),
-    actions: [], accessories: [], buttons: [], messageCopies: [], translators: [], local: [], requests: [], toasts: [], enqueued: [], fetched: [],
+    actions: [], accessories: [], buttons: [], copyButtons: [], translators: [], local: [], requests: [], toasts: [], enqueued: [], fetched: [],
     tweaks: new Set(), unload: [], replies: {}, restartRequested: false,
 
     toggle(plugin, enabled) {
@@ -120,7 +120,7 @@ const runtime = (() => {
         hideCount: tweak,
         plainFolderIcons: () => tweak("folders"),
         translateMessages: translate => add(mock.translators, translate),
-        menus: { addMessageCopy: options => add(mock.messageCopies, options) },
+        messageButtons: { addCopy: options => add(mock.copyButtons, options) },
         ui: {
             addComposerButton: button => add(mock.buttons, button),
             addMessageAccessory: accessory => add(mock.accessories, accessory),
