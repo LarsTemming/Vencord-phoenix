@@ -11,6 +11,7 @@ import { definePhoenixPlugin, PhoenixMessage } from "../runtime";
 // Plugins that add something to copy to the menu of a message
 
 const MAX_MESSAGES = 2000;
+const IS_VOICE_MESSAGE = 1 << 13;
 
 const messages = new Map<string, PhoenixMessage>();
 let users = 0;
@@ -77,5 +78,30 @@ export const viewIcons = definePhoenixPlugin({
             const format = avatar.startsWith("a_") ? "gif" : "png";
             return `https://cdn.discordapp.com/avatars/${id}/${avatar}.${format}?size=4096`;
         })
+    ]
+});
+
+export const copyEmojiMarkdown = definePhoenixPlugin({
+    name: "CopyEmojiMarkdown",
+    description: "Adds a 'Copy Emoji Markdown' option to Vencord in the menu of messages with custom emojis that arrived while Discord was open",
+    authors: [Devs.HappyEnderman, Devs.Vishnya],
+    ...remembersMessages,
+    setup: () => [
+        addCopy("Copy Emoji Markdown", ({ content }) => {
+            const emojis = content.match(/<a?:\w+:\d+>/g);
+            return emojis ? [...new Set(emojis)].join(" ") : undefined;
+        })
+    ]
+});
+
+export const voiceDownload = definePhoenixPlugin({
+    name: "VoiceDownload",
+    description: "Adds a 'Copy Voice Message URL' option to Vencord in the menu of voice messages that arrived while Discord was open. Open it in a browser to download the message",
+    authors: [Devs.puv],
+    ...remembersMessages,
+    setup: () => [
+        addCopy("Copy Voice Message URL", ({ flags, attachments }) =>
+            (flags ?? 0) & IS_VOICE_MESSAGE ? attachments?.[0]?.url : undefined
+        )
     ]
 });

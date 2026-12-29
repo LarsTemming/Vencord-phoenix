@@ -30,6 +30,9 @@ export interface PhoenixMessage {
     embeds?: unknown[];
     author: { id: string; username: string; avatar?: string | null; bot?: boolean; };
     webhook_id?: string;
+    /** The author's, in servers */
+    member?: { roles: string[]; };
+    attachments?: { url: string; }[];
 }
 
 export interface MessageContext extends UiContext {

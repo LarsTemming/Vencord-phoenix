@@ -8,28 +8,29 @@ import "./polyfills";
 
 import clearURLs from "@plugins/clearURLs";
 import friendInvites from "@plugins/friendInvites";
-import unindent from "@plugins/unindent";
 
 import { initPlugins } from "./pluginManager";
+import anonymiseFileNames from "./plugins/anonymiseFileNames";
 import { disableCallIdle, noPendingCount, plainFolderIcon } from "./plugins/clientTweaks";
 import customCommands from "./plugins/customCommands";
 import messageLogger from "./plugins/messageLogger";
-import { copyUserURLs, viewIcons, viewRaw } from "./plugins/messageMenu";
+import { copyEmojiMarkdown, copyUserURLs, viewIcons, viewRaw, voiceDownload } from "./plugins/messageMenu";
 import noReplyMention from "./plugins/noReplyMention";
 import noTrack from "./plugins/noTrack";
 import sendTimestamps from "./plugins/sendTimestamps";
 import silentMessageToggle from "./plugins/silentMessageToggle";
 import silentTyping from "./plugins/silentTyping";
 import textReplace from "./plugins/textReplace";
+import unindent from "./plugins/unindent";
 import unsuppressEmbeds from "./plugins/unsuppressEmbeds";
 
 // These only need to see the requests that Phoenix sends
-const requestPlugins = [clearURLs, noReplyMention, noTrack, sendTimestamps, silentMessageToggle, silentTyping, textReplace, unindent];
+const requestPlugins = [anonymiseFileNames, clearURLs, noReplyMention, noTrack, sendTimestamps, silentMessageToggle, silentTyping, textReplace, unindent];
 
 // Also shows deleted messages without access to the interface, by changing the events Phoenix gets
 const eventPlugins = [messageLogger];
 
-const menuPlugins = [copyUserURLs, viewIcons, viewRaw];
+const menuPlugins = [copyEmojiMarkdown, copyUserURLs, viewIcons, viewRaw, voiceDownload];
 
 const commandPlugins = [customCommands, friendInvites];
 

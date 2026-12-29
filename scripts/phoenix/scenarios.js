@@ -57,6 +57,11 @@ const scenarios = (() => {
 
         "Unindent trims code blocks": withPlugin("Unindent", () => {
             equal(mock.send("```js\n    a\n      b\n```"), "```js\na\n  b\n```");
+
+            const received = message("40", "look:\n```js\n\ta\n\t\tb\n```");
+            equal(mock.event("messageCreate", received), { ...received, content: "look:\n```js\na\n    b\n```" });
+            equal(received.content, "look:\n```js\n\ta\n\t\tb\n```");
+            equal(mock.event("messageUpdate", { id: "40", embeds: [] }), { id: "40", embeds: [] });
         }),
 
         "disabled plugins leave messages alone"() {
@@ -109,6 +114,55 @@ const scenarios = (() => {
             equal(await send({ message_reference: { type: 1 } }), { message_reference: { type: 1 } });
         }),
 
+        "NoReplyMention follows its lists": withPlugin("NoReplyMention", async () => {
+            const reply = async id => (await mock.request("POST", "/channels/1/messages", `{"content":"a","message_reference":{"message_id":${id}}}`)).body;
+            const mayPing = async id => {
+                const body = await reply(id);
+                if (!body.includes(id)) throw new Error(`the id changed: ${body}`);
+                return JSON.parse(body).allowed_mentions === undefined;
+            };
+            const all = async () => [await mayPing('"30"'), await mayPing("1234567890123456789"), await mayPing('"32"'), await mayPing('"33"')];
+
+            mock.event("messageCreate", message("30", "", { author: { id: "7", username: "listed" } }));
+            mock.event("messageCreate", message("1234567890123456789", "", { member: { roles: ["8", "9"] } }));
+            mock.event("messageCreate", message("32", "", { member: { roles: ["8"] } }));
+            equal(await all(), [false, false, false, false]);
+
+            mock.set("NoReplyMention", "userList", "6, 7");
+            mock.set("NoReplyMention", "roleList", "9");
+            equal(await all(), [true, true, false, false]);
+
+            mock.set("NoReplyMention", "shouldPingListed", "false");
+            equal(await all(), [false, false, true, true]);
+            mock.set("NoReplyMention", "shouldPingListed", "true");
+        }),
+
+        "AnonymiseFileNames renames new files": withPlugin("AnonymiseFileNames", async () => {
+            const send = async (method, path, body) => JSON.parse((await mock.request(method, path, JSON.stringify(body))).body);
+            const upload = async name => (await send("POST", "/channels/1/attachments", { files: [{ filename: name, file_size: 5, id: "0" }] })).files[0];
+            const check = (name, pattern) => { if (!pattern.test(name)) throw new Error(`unexpected name: ${name}`); };
+
+            const file = await upload("me at home.png");
+            check(file.filename, /^[0-9a-z]{7}\.png$/);
+            equal([file.file_size, file.id], [5, "0"]);
+            check((await upload("a.b.tar.gz")).filename, /^[0-9a-z]{7}\.tar\.gz$/);
+            check((await upload("README")).filename, /^[0-9a-z]{7}$/);
+            check((await upload("SPOILER_a.png")).filename, /^SPOILER_[0-9a-z]{7}\.png$/);
+
+            mock.set("AnonymiseFileNames", "method", "1");
+            const uploaded = { id: "0", filename: "me.png", uploaded_filename: "x/abc.png" };
+            const voice = { ...uploaded, filename: "voice-message.ogg", waveform: "AA==" };
+            const kept = { id: "5", filename: "old.png" };
+            const renamed = { ...uploaded, filename: "image.png" };
+            equal(await send("POST", "/channels/1/messages", { content: "a", attachments: [uploaded, voice] }), { content: "a", attachments: [renamed, voice] });
+            equal(await send("PATCH", "/channels/1/messages/2", { attachments: [kept, uploaded] }), { attachments: [kept, renamed] });
+            equal(await send("POST", "/channels/1/threads", { name: "a", message: { attachments: [uploaded] } }), { name: "a", message: { attachments: [renamed] } });
+
+            mock.set("AnonymiseFileNames", "method", "2");
+            check((await upload("me.png")).filename, /^\d{13}\.png$/);
+            mock.set("AnonymiseFileNames", "method", "0");
+        }),
+
         "TextReplace applies its rules": withPlugin("TextReplace", () => {
             mock.set("TextReplace", "rules", "brb => be right back\n/(\\d+)eur/gi => €$1\n/(/ => x\nnot a rule");
             equal(mock.send("brb 5EUR"), "be right back €5");
@@ -131,6 +185,7 @@ const scenarios = (() => {
             mock.event("messageUpdate", message("10", "second"));
             mock.event("messageUpdate", message("10", "second", { embeds: [{}] }));
             equal(render("10").text, "first (edited)");
+            equal([copies("10"), copies("11")], [{ "Copy Edit History": "first\n\nsecond" }, {}]);
             equal(mock.event("messageDelete", { id: "10", channel_id: "1" }), false);
             equal(render("10").text, "first (edited)\n(deleted)");
 
@@ -214,6 +269,19 @@ const scenarios = (() => {
             by("26", null);
             const link = file => `https://cdn.discordapp.com/avatars/5/${file}?size=4096`;
             equal(["24", "25", "26"].map(id => copies(id)["Copy Avatar URL"]), [link("abc.png"), link("a_abc.gif"), undefined]);
+        }),
+
+        "CopyEmojiMarkdown copies each emoji once": withPlugin("CopyEmojiMarkdown", () => {
+            mock.event("messageCreate", message("27", "hi <:a:1> <a:b_2:2><:a:1> :smile:"));
+            mock.event("messageCreate", message("28", "hi :smile:"));
+            equal([copies("27"), copies("28")], [{ "Copy Emoji Markdown": "<:a:1> <a:b_2:2>" }, {}]);
+        }),
+
+        "VoiceDownload copies a link": withPlugin("VoiceDownload", () => {
+            const attachments = [{ url: "https://cdn.discordapp.com/attachments/1/2/voice-message.ogg" }];
+            mock.event("messageCreate", message("29", "", { flags: 1 << 13, attachments }));
+            mock.event("messageCreate", message("30", "", { flags: 0, attachments }));
+            equal([copies("29"), copies("30")], [{ "Copy Voice Message URL": attachments[0].url }, {}]);
         }),
 
         async "every plugin cleans up after itself"() {

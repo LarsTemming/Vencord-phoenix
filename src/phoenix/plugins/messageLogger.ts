@@ -179,7 +179,15 @@ export default definePhoenixPlugin({
     },
 
     setup() {
-        if (!phoenix.ui) return [];
+        // Also has the edits that aren't shown, like those of your own messages
+        const copyEdits = phoenix.menus?.addMessageCopy({
+            label: "Copy Edit History",
+            text(messageId) {
+                const logged = messages.get(messageId);
+                return logged?.edits.length ? [...logged.edits, logged.content].join("\n\n") : undefined;
+            }
+        });
+        if (!phoenix.ui) return [copyEdits];
 
         accessory = phoenix.ui.addMessageAccessory({
             render({ messageId, message }) {
@@ -199,6 +207,7 @@ export default definePhoenixPlugin({
         });
 
         return [
+            copyEdits,
             accessory,
             phoenix.ui.addMessageAction({
                 label: "Remove Deleted Message",

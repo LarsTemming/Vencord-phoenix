@@ -24,7 +24,7 @@ const settingsFile = join(data, "settings.json");
 const readSettings = () => JSON.parse(readFileSync(settingsFile, "utf-8"));
 const readLog = () => readFileSync(join(data, "vencord.log"), "utf-8");
 
-writeFileSync(settingsFile, JSON.stringify({ SilentTyping: true, NoReplyMention: true, Unindent: true, MessageLogger: true, Unknown: 1 }));
+writeFileSync(settingsFile, JSON.stringify({ SilentTyping: true, NoReplyMention: true, Unindent: true, MessageLogger: true, AnonymiseFileNames: true, AnonymiseFileNames_method: "1", Unknown: 1 }));
 
 const standInFile = join(root, "native/phoenix/target/release/examples/stand_in.exe");
 const standIn = spawn(standInFile, { env: { ...process.env, VENCORD_USER_DATA_DIR: data } });
@@ -141,6 +141,11 @@ try {
         await request("POST", "/channels/1/messages", JSON.stringify(reply)),
         received("POST", "/channels/1/messages", JSON.stringify({ ...reply, allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: false } }))
     );
+    const attachments = [{ id: "0", filename: "é.png", uploaded_filename: "a/b.png" }];
+    check(
+        await request("POST", "/channels/1/messages", JSON.stringify({ attachments })),
+        received("POST", "/channels/1/messages", JSON.stringify({ attachments: [{ ...attachments[0], filename: "image.png" }] }))
+    );
 
     // Requests to other servers, and ones with passwords, stay out of reach of plugins
     check(await request("POST", "example.com/api/v9/channels/1/typing"), "POST /api/v9/channels/1/typing");
@@ -169,6 +174,10 @@ try {
             event("MESSAGE_DELETE", { id: first, channel_id }),
             { t: type("MESSAGE_UPDATE"), d: message(first, "-# hello (edited)\nbye\n-# (deleted)") }
         );
+
+        // New messages can be changed too
+        const indented = message(id(555555555555555555n), "```\n  é\n```", { nonce: id(666666666666666666n) });
+        await checkEvent(event("MESSAGE_CREATE", indented), { d: { ...indented, content: "```\né\n```" } });
 
         // Much larger than the event it replaces
         await checkEvent(event("MESSAGE_CREATE", message(second, "x".repeat(100_000))));

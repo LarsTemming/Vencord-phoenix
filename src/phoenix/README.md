@@ -37,24 +37,27 @@ These work, because all they need is the requests Phoenix sends to Discord and t
 
 | Plugin | Differences from regular Vencord |
 | --- | --- |
+| AnonymiseFileNames | Renames every file you send while it is on. No button on single files |
 | ClearURLs | None, this runs the same source file |
 | DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
-| NoReplyMention | Always disables the ping. No user or role lists, and holding shift does nothing |
+| NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that arrived while Vencord was running, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
 | SendTimestamps | Only the text shortcut, no date picker |
 | SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
 | SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
-| Unindent | Runs the same source file, but only changes messages you send, not ones you receive |
+| Unindent | Messages from the history keep their indentation, only new ones are changed |
 
 These add something to copy to the menu you get by right-clicking a message, in a submenu called **Vencord**:
 
 | Plugin | Differences from regular Vencord |
 | --- | --- |
+| CopyEmojiMarkdown | Copies all custom emojis in a message. Not in the emoji picker |
 | CopyUserURLs | Copies the link of a message's author. Not in the menu of users |
 | ViewIcons | Copies a link to the avatar of a message's author. No server icons or banners |
 | ViewRaw | Copies the raw content or the JSON of a message, but doesn't show it |
+| VoiceDownload | Copies a link to a voice message, to download it in your browser |
 
 They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get the submenu.
 
@@ -63,7 +66,7 @@ MessageLogger works by turning deletes into edits before Phoenix sees them, so i
 - It only knows messages that arrived while Vencord was running, up to 5000. Messages from the history are deleted as usual.
 - The log is gone once Phoenix loads the channel from Discord again.
 - Messages that are deleted in bulk, for example by a moderation bot, are not kept.
-- Your own messages get no edit history.
+- Your own messages don't show their edit history. **Vencord** > **Copy Edit History** in their menu has it.
 
 These are ported, but stay off until the loader can reach more of Phoenix:
 
@@ -75,7 +78,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - The background program or `vencord-phoenix.exe` uses a [window hook](https://learn.microsoft.com/windows/win32/winmsg/hooks) to load `vencord_core.dll` into Phoenix.
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
-- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, only MessageLogger stops working.
+- Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, MessageLogger and the plugins for the menu of messages stop working, and NoReplyMention and Unindent only change what you send.
 - The submenu for messages is Discord's own "Message Details", which normally only shows up for messages with emojis. The loader finds the functions that make it by the texts in them, and adds to its list. If anything is different, only the plugins that need it are missing.
 - Leaving a call after a while is done by tasks that wait first. The loader finds them by what they log, and keeps them waiting.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
