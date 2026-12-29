@@ -29,6 +29,8 @@ const STORAGE: &str = "storage.json";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 /// The same for events. All events after it have to wait too.
 const EVENT_TIMEOUT: Duration = Duration::from_millis(500);
+/// The same for menus. Phoenix can't draw anything in the meantime.
+const MENU_TIMEOUT: Duration = Duration::from_millis(100);
 /// A plugin that is stuck in a loop is stopped after this time.
 const SCRIPT_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -49,6 +51,11 @@ enum Event {
     Gateway {
         name: String,
         payload: String,
+        reply: Sender<Verdict>,
+    },
+    /// The menu of a message was opened
+    Menu {
+        message: String,
         reply: Sender<Verdict>,
     },
     /// The result of a `fetch`, as JSON
@@ -116,6 +123,16 @@ pub fn handle_event(name: &str, payload: &str) -> Verdict {
         }
         Verdict::Send
     })
+}
+
+/// Labels and texts of what plugins add to the menu of a message, as JSON.
+pub fn message_menu(message: u64) -> Option<String> {
+    let (reply, verdict) = channel();
+    EVENTS.get()?.send(Event::Menu { message: message.to_string(), reply }).ok()?;
+    match verdict.recv_timeout(MENU_TIMEOUT) {
+        Ok(Verdict::Replace(entries)) => Some(entries),
+        _ => None,
+    }
 }
 
 fn native_functions<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
@@ -221,6 +238,11 @@ impl Engine {
                     REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
                     self.call("event", (next_id, name, payload));
                 }
+                Ok(Event::Menu { message, reply }) => {
+                    next_id += 1;
+                    REPLIES.with_borrow_mut(|replies| replies.insert(next_id, reply));
+                    self.call("menu", (next_id, message));
+                }
                 Ok(Event::Settle { id, result }) => self.call("settle", (id, result)),
                 Err(RecvTimeoutError::Timeout) => {
                     let modified = files::modified(SETTINGS);
@@ -245,7 +267,7 @@ impl Engine {
     }
 }
 
-pub fn start(bundle: String, has_events: bool) -> Result<(), String> {
+pub fn start(bundle: String, has_events: bool, has_menus: bool) -> Result<(), String> {
     let (events, receiver) = channel();
     let (started, result) = channel();
 
@@ -266,6 +288,7 @@ pub fn start(bundle: String, has_events: bool) -> Result<(), String> {
                 ctx.globals().set("__settings", files::read(SETTINGS).unwrap_or_default())?;
                 ctx.globals().set("__storage", files::read(STORAGE).unwrap_or_default())?;
                 ctx.globals().set("__hasEvents", has_events)?;
+                ctx.globals().set("__hasMenus", has_menus)?;
                 ctx.eval::<(), _>(include_str!("host.js"))
             });
             engine.run("vencord.js", |ctx| ctx.eval::<(), _>(bundle));

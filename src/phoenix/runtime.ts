@@ -28,7 +28,8 @@ export interface PhoenixMessage {
     flags?: number;
     nonce?: string | number;
     embeds?: unknown[];
-    author: { id: string; username: string; bot?: boolean; };
+    author: { id: string; username: string; avatar?: string | null; bot?: boolean; };
+    webhook_id?: string;
 }
 
 export interface MessageContext extends UiContext {
@@ -128,7 +129,12 @@ export interface PhoenixRuntime {
         }): Remover;
         list(): { name: string; }[];
     };
-    /** Missing until the loader can change Phoenix's interface */
+    /** Missing if the loader doesn't know the menus of this Phoenix build */
+    readonly menus?: {
+        /** Adds text to copy to the Vencord submenu of messages. It is left out if `text` returns nothing */
+        addMessageCopy(options: { label: string; text(messageId: string): string | undefined; }): Remover;
+    };
+    /** Missing until the loader can change the rest of Phoenix's interface */
     readonly ui: {
         addComposerButton(options: { icon: string; label: string; tint?: number; onPress(ctx: UiContext): void; }): ComposerButton;
         addMessageAccessory(options: {
@@ -140,15 +146,11 @@ export interface PhoenixRuntime {
             visible?(ctx: MessageContext): boolean;
             onPress(ctx: MessageContext): void;
         }): Remover;
-        showSheet(options: { title?: string; text: string; monospace?: boolean; highlight?: boolean; options?: string[]; }): Promise<number>;
-        copy(text: string): void;
         toast(text: string): void;
 
         // Missing on some Phoenix builds and platforms
-        addMenuAction?(options: { target: "user"; label: string; onPress(ctx: { id: string; }): void; }): Remover;
         hideCount?(count: "friendRequests" | "messageRequests"): Remover;
         disableCallIdle?(timer: "dmCall" | "guildAfk"): Remover;
-        unlockAvatarViewer?(): Remover;
         plainFolderIcons?(): Remover;
     };
 }

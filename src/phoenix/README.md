@@ -42,9 +42,20 @@ These work, because all they need is the requests Phoenix sends to Discord and t
 | NoReplyMention | Always disables the ping. No user or role lists, and holding shift does nothing |
 | NoTrack | Blocks analytics and metrics requests. Does not block crash reports |
 | SendTimestamps | Only the text shortcut, no date picker |
+| SilentMessageToggle | No chat bar button. Every message you send is silent while the plugin is on |
 | SilentTyping | No chat bar button and no command |
 | TextReplace | Rules are written as text, one `find => replace` per line |
 | Unindent | Runs the same source file, but only changes messages you send, not ones you receive |
+
+These add something to copy to the menu you get by right-clicking a message, in a submenu called **Vencord**:
+
+| Plugin | Differences from regular Vencord |
+| --- | --- |
+| CopyUserURLs | Copies the link of a message's author. Not in the menu of users |
+| ViewIcons | Copies a link to the avatar of a message's author. No server icons or banners |
+| ViewRaw | Copies the raw content or the JSON of a message, but doesn't show it |
+
+They only know messages that arrived while Vencord was running, up to 2000. Other messages don't get the submenu.
 
 MessageLogger works by turning deletes into edits before Phoenix sees them, so it has some limits:
 
@@ -56,7 +67,7 @@ MessageLogger works by turning deletes into edits before Phoenix sees them, so i
 These are ported, but stay off until the loader can reach more of Phoenix:
 
 - Slash commands: CustomCommands, FriendInvites
-- Its interface: CopyUserURLs, DisableCallIdle, NoPendingCount, PlainFolderIcon, SilentMessageToggle, UnsuppressEmbeds, ViewIcons, ViewRaw
+- Its interface: DisableCallIdle, NoPendingCount, PlainFolderIcon, UnsuppressEmbeds
 
 ## How the loader works
 
@@ -64,6 +75,7 @@ These are ported, but stay off until the loader can reach more of Phoenix:
 - The library runs `vencord.js` in QuickJS. `host.js` provides the `phoenix` object that the plugins use.
 - Phoenix sends its requests with the open source library reqwest. The loader finds its `execute_request` function by an error message inside it, and hooks that. If the function looks different than expected, Vencord stays off.
 - Events from Discord go through one function that decompresses them. The loader finds it by the name of its source file, and hooks it to change events that a plugin asked for. If it can't find that function, only MessageLogger stops working.
+- The submenu for messages is Discord's own "Message Details", which normally only shows up for messages with emojis. The loader finds the functions that make it by the texts in them, and adds to its list. If anything is different, only the plugins that need it are missing.
 - The settings window lists what is in `plugins.json`, which `pnpm buildPhoenix` makes by running `vencord.js` once.
 - The page in Discord's settings reuses a hidden page and the rows of the Developer page. Its functions are found by the texts and calls in them, and the code that makes a row has to be exactly as expected. If anything is different, Discord's settings stay as they are and the settings window still works.
 - Plugins only see requests to Discord's API, without headers, and never ones with a password or login code.

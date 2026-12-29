@@ -21,6 +21,7 @@ const scenarios = (() => {
             mock.toggle(name, false);
         }
     };
+    const copies = id => Object.fromEntries(mock.messageCopies.map(({ label, text }) => [label, text(id)]));
     const action = label => mock.actions.find(a => a.label === label);
     const message = (id, content, extra) => ({ id, channel_id: "1", content, author: { id: "5", username: "someone" }, ...extra });
     const event = (type, properties) => ({ type, properties });
@@ -160,10 +161,24 @@ const scenarios = (() => {
             equal(mock.requests.at(-1), { method: "PATCH", path: "/channels/1/messages/2", body: { flags: 16 } });
         }),
 
-        "ViewRaw copies the content": withPlugin("ViewRaw", async () => {
-            action("View Raw").onPress({ messageId: "2", message: message("2", "**raw**") });
-            await settle();
-            equal(mock.copied.at(-1), "**raw**");
+        "ViewRaw copies messages it has seen": withPlugin("ViewRaw", () => {
+            const seen = message("20", "**raw**", { embeds: [] });
+            mock.event("messageCreate", seen);
+            equal(copies("20"), { "Copy Raw Content": "**raw**", "Copy Message JSON": JSON.stringify(seen, null, 4) });
+            equal(copies("21"), {});
+
+            mock.event("messageUpdate", { id: "20", channel_id: "1", content: "new" });
+            equal(copies("20")["Copy Message JSON"], JSON.stringify({ ...seen, content: "new" }, null, 4));
+
+            // It forgets them once no plugin needs them anymore
+            mock.toggle("ViewIcons", true);
+            mock.toggle("ViewRaw", false);
+            mock.toggle("ViewRaw", true);
+            equal(copies("20")["Copy Raw Content"], "new");
+            mock.toggle("ViewIcons", false);
+            mock.toggle("ViewRaw", false);
+            mock.toggle("ViewRaw", true);
+            equal(copies("20"), {});
         }),
 
         "CustomCommands creates, runs, keeps and deletes tags": withPlugin("CustomCommands", async () => {
@@ -187,18 +202,28 @@ const scenarios = (() => {
         }),
 
         "CopyUserURLs copies a link": withPlugin("CopyUserURLs", () => {
-            mock.menu[0].onPress({ id: "5" });
-            equal(mock.copied.at(-1), "<https://discord.com/users/5>");
+            mock.event("messageCreate", message("22", ""));
+            mock.event("messageCreate", message("23", "", { webhook_id: "5" }));
+            equal([copies("22"), copies("23")], [{ "Copy User URL": "<https://discord.com/users/5>" }, {}]);
+        }),
+
+        "ViewIcons copies a link": withPlugin("ViewIcons", () => {
+            const by = (id, avatar) => mock.event("messageCreate", message(id, "", { author: { id: "5", username: "someone", avatar } }));
+            by("24", "abc");
+            by("25", "a_abc");
+            by("26", null);
+            const link = file => `https://cdn.discordapp.com/avatars/5/${file}?size=4096`;
+            equal(["24", "25", "26"].map(id => copies(id)["Copy Avatar URL"]), [link("abc.png"), link("a_abc.gif"), undefined]);
         }),
 
         async "every plugin cleans up after itself"() {
             const plugins = Object.keys(mock.schema).filter(key => !key.includes("_"));
             for (const plugin of plugins) mock.toggle(plugin, true);
             await settle();
-            equal([...mock.tweaks].sort(), ["avatars", "dmCall", "folders", "friendRequests", "guildAfk", "messageRequests"]);
+            equal([...mock.tweaks].sort(), ["dmCall", "folders", "friendRequests", "guildAfk", "messageRequests"]);
 
             mock.unload.forEach(cleanup => cleanup());
-            equal([mock.tweaks.size, mock.commands.size, mock.actions.length, mock.accessories.length, mock.buttons.length, mock.menu.length], [0, 0, 0, 0, 0, 0]);
+            equal([mock.tweaks.size, mock.commands.size, mock.actions.length, mock.accessories.length, mock.buttons.length, mock.messageCopies.length], [0, 0, 0, 0, 0, 0]);
         },
 
         "only the invalid rule logged an error"() {

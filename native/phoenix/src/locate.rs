@@ -226,6 +226,11 @@ impl Program {
         })
     }
 
+    pub fn constant(&self, address: usize, length: usize) -> Option<&[u8]> {
+        let image = Image::parse(&self.0)?;
+        image.bytes(&image.constants)?.get(address.checked_sub(image.constants.address)?..)?.get(..length)
+    }
+
     pub fn code(&self, address: usize, length: usize) -> Option<&[u8]> {
         Image::parse(&self.0)?.code(address, length)
     }
@@ -235,7 +240,7 @@ impl Program {
 mod tests {
     use std::{env, fs, path::PathBuf};
 
-    use crate::{events, page, requests};
+    use crate::{events, menus, page, requests};
 
     /// Shows whether the loader still supports the versions of Phoenix that are installed, without starting them.
     #[test]
@@ -247,10 +252,13 @@ mod tests {
                 if build.file_name().to_string_lossy().starts_with("phoenix-") && path.exists() {
                     let requests = requests::find(&path);
                     let events = events::find(&path);
+                    let menus = menus::find(&path);
                     let page = page::find(&path);
-                    println!("{}: requests {requests:x?}, events {events:x?}, page {page:x?}", path.display());
+                    println!("{}: requests {requests:x?}, events {events:x?}", path.display());
+                    println!("{menus:x?}\n{page:x?}");
                     assert_eq!(requests.unwrap().len(), 2);
                     events.unwrap();
+                    menus.unwrap();
                     page.unwrap();
                 }
             }

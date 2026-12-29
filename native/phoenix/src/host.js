@@ -5,7 +5,7 @@
  */
 
 // The `phoenix` object that src/phoenix is written against, see src/phoenix/runtime.ts. `ui` and `commands` are
-// missing, because the loader has no hooks for those parts of Phoenix yet
+// missing, because the loader has no hooks for those parts of Phoenix yet. `menus` is there if it found them
 
 (() => {
     const native = globalThis.__native;
@@ -19,8 +19,8 @@
     };
     let savedSettings = parse(globalThis.__settings);
     const storage = parse(globalThis.__storage);
-    const hasEvents = globalThis.__hasEvents;
-    for (const key of ["__native", "__settings", "__storage", "__hasEvents"]) delete globalThis[key];
+    const { __hasEvents: hasEvents, __hasMenus: hasMenus } = globalThis;
+    for (const key of ["__native", "__settings", "__storage", "__hasEvents", "__hasMenus"]) delete globalThis[key];
 
     const format = value => {
         if (typeof value === "string") return value;
@@ -46,6 +46,7 @@
     };
     const sendHooks = [];
     const requestHooks = [];
+    const messageCopies = [];
 
     const gateway = !hasEvents ? {} : Object.fromEntries(Object.entries({
         messageCreate: "MESSAGE_CREATE",
@@ -179,6 +180,7 @@
             requestRestart: () => log("info")("[Loader] Restart Discord to apply this setting")
         },
         messages: { onSend: hook => addTo(sendHooks, hook) },
+        ...hasMenus && { menus: { addMessageCopy: options => addTo(messageCopies, options) } },
         discord: { onRequest: (filter, handler) => addTo(requestHooks, { filter, handler }) }
     };
 
@@ -222,6 +224,18 @@
                     log("error")(`[Loader] A plugin failed to handle ${type}`, e);
                 }
             }
+        },
+        menu(id, messageId) {
+            const entries = messageCopies.flatMap(({ label, text }) => {
+                try {
+                    const result = text(messageId);
+                    return typeof result === "string" ? [[label, result]] : [];
+                } catch (e) {
+                    log("error")(`[Loader] Could not add "${label}" to a menu`, e);
+                    return [];
+                }
+            });
+            native.reply(id, "replace", JSON.stringify(entries));
         },
         settle(id, result) {
             waiting.get(id)?.(JSON.parse(result));

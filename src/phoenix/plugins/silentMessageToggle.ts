@@ -19,14 +19,19 @@ const settings = definePluginSettings({
     persistState: {
         type: OptionType.BOOLEAN,
         description: "Whether to persist the state of the silent message toggle when changing channels",
-        default: false
+        default: false,
+        hidden: !phoenix.ui
     },
     autoDisable: {
         type: OptionType.BOOLEAN,
         description: "Automatically disable the silent message toggle again after sending one",
-        default: true
+        default: true,
+        hidden: !phoenix.ui
     }
 });
+
+const silence = (body: string) =>
+    editJson(body, message => { message.flags = (message.flags ?? 0) | SUPPRESS_NOTIFICATIONS; });
 
 let button: ComposerButton;
 let enabled = false;
@@ -43,11 +48,22 @@ function setEnabled(value: boolean, channelId: string | null = null) {
 
 export default definePhoenixPlugin({
     name: "SilentMessageToggle",
-    description: "Adds a button to the chat bar to toggle sending a silent message.",
+    description: phoenix.ui
+        ? "Adds a button to the chat bar to toggle sending a silent message."
+        : "Sends all your messages silently, so without notifying anyone, while this is on.",
     authors: [Devs.Nuckyz, Devs.CatNoir],
     settings,
 
     setup() {
+        // Without a button, the switch of the plugin itself is the toggle
+        if (!phoenix.ui) {
+            return [
+                phoenix.discord.onRequest({ method: "POST", pathSuffix: "/messages" }, req => {
+                    if (req.body) return { body: silence(req.body) };
+                })
+            ];
+        }
+
         enabled = false;
         button = phoenix.ui.addComposerButton({
             icon: ICON,
@@ -65,7 +81,7 @@ export default definePhoenixPlugin({
                     return;
                 }
 
-                const body = editJson(req.body, message => { message.flags = (message.flags ?? 0) | SUPPRESS_NOTIFICATIONS; });
+                const body = silence(req.body);
                 if (settings.store.autoDisable) setEnabled(false);
                 return { body };
             })

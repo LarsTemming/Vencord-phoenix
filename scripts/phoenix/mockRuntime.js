@@ -8,7 +8,7 @@
 
 const mock = {
     values: {}, schema: {}, storage: {}, logs: [], hooks: {}, sendHooks: [], requestHooks: [], commands: new Map(),
-    actions: [], accessories: [], buttons: [], menu: [], local: [], requests: [], copied: [], toasts: [], enqueued: [],
+    actions: [], accessories: [], buttons: [], messageCopies: [], local: [], requests: [], toasts: [], enqueued: [],
     tweaks: new Set(), unload: [], replies: {}, restartRequested: false,
 
     toggle(plugin, enabled) {
@@ -111,17 +111,14 @@ const runtime = (() => {
             },
             list: () => [...mock.commands.values()]
         },
+        menus: { addMessageCopy: options => add(mock.messageCopies, options) },
         ui: {
             addComposerButton: button => add(mock.buttons, button),
             addMessageAccessory: accessory => add(mock.accessories, accessory),
             addMessageAction: action => add(mock.actions, action),
-            addMenuAction: action => add(mock.menu, action),
-            showSheet: async () => 0,
-            copy: text => { mock.copied.push(text); },
             toast: text => { mock.toasts.push(text); },
             hideCount: tweak,
             disableCallIdle: tweak,
-            unlockAvatarViewer: () => tweak("avatars"),
             plainFolderIcons: () => tweak("folders")
         }
     };

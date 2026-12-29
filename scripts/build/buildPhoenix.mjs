@@ -69,6 +69,7 @@ function writePluginList() {
         storage: { get: ignore, set: ignore },
         settings: { define: definition => { schema = definition; return {}; } },
         messages: { onSend: ignore },
+        menus: { addMessageCopy: ignore },
         discord: { onRequest: ignore }
     };
     runInContext(readFileSync("dist/phoenix/vencord.js", "utf-8"), createContext({ phoenix }));

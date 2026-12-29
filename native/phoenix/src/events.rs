@@ -19,12 +19,7 @@ use std::{
 };
 
 use memchr::memmem;
-use minhook::MinHook;
 use serde_json::Value;
-use windows_sys::Win32::System::{
-    LibraryLoader::GetModuleHandleW,
-    Memory::{GetProcessHeap, HeapReAlloc, HeapSize, HeapValidate},
-};
 
 use crate::{
     codec::{self, Style},
@@ -91,12 +86,7 @@ unsafe fn inspect(output: *mut Output) -> Option<()> {
         return None;
     }
 
-    // Phoenix's vectors are on the process heap, with exactly their capacity as size
-    let heap = unsafe { GetProcessHeap() };
-    let is_vector = unsafe {
-        HeapValidate(heap, 0, output.data.cast()) != 0 && HeapSize(heap, 0, output.data.cast()) == output.capacity
-    };
-    if !is_vector {
+    if !memory::is_block(output.data, output.capacity) {
         return None;
     }
     let bytes = unsafe { std::slice::from_raw_parts(output.data, output.length) };
@@ -116,11 +106,7 @@ unsafe fn inspect(output: *mut Output) -> Option<()> {
     }
     let new = change(bytes)?;
     if new.len() > output.capacity {
-        let data = unsafe { HeapReAlloc(heap, 0, output.data.cast(), new.len()) };
-        if data.is_null() {
-            return None;
-        }
-        (output.data, output.capacity) = (data.cast(), new.len());
+        (output.data, output.capacity) = (memory::grow(output.data, new.len())?, new.len());
     }
     unsafe { std::ptr::copy_nonoverlapping(new.as_ptr(), output.data, new.len()) };
     output.length = new.len();
@@ -164,10 +150,5 @@ pub fn find(program: &Path) -> Result<usize, String> {
 }
 
 pub fn install(offset: usize) -> Result<(), String> {
-    unsafe {
-        let target = GetModuleHandleW(std::ptr::null()).cast::<u8>().add(offset).cast::<c_void>();
-        let original = MinHook::create_hook(target, detour as *mut c_void).map_err(|status| format!("{status:?}"))?;
-        ORIGINAL.store(original, Ordering::Release);
-        MinHook::enable_hook(target).map_err(|status| format!("{status:?}"))
-    }
+    memory::hook(offset, detour as *mut c_void, &ORIGINAL)
 }

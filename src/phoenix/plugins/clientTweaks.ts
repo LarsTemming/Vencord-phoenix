@@ -51,23 +51,3 @@ export const plainFolderIcon = definePhoenixPlugin({
     authors: [Devs.botato],
     setup: () => [phoenix.ui.plainFolderIcons?.()]
 });
-
-export const viewIcons = definePhoenixPlugin({
-    name: "ViewIcons",
-    description: "Lets you copy and save avatars that are opened in the media viewer",
-    authors: [Devs.Ven, Devs.TheKodeToad, Devs.Nuckyz, Devs.nyx],
-    setup: () => [phoenix.ui.unlockAvatarViewer?.()]
-});
-
-export const copyUserURLs = definePhoenixPlugin({
-    name: "CopyUserURLs",
-    description: "Adds a 'Copy User URL' option to the user context menu.",
-    authors: [Devs.castdrian],
-    setup: () => [
-        phoenix.ui.addMenuAction?.({
-            target: "user",
-            label: "Copy User URL",
-            onPress: ({ id }) => phoenix.ui.copy(`<https://discord.com/users/${id}>`)
-        })
-    ]
-});
