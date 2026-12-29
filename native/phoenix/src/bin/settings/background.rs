@@ -10,7 +10,10 @@ use std::{
     collections::BTreeMap,
     env,
     process::Command,
-    sync::{LazyLock, Mutex},
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
 };
 
@@ -35,6 +38,7 @@ use windows_sys::Win32::{
 use crate::{
     ICON,
     discord::{Window, has_vencord, is_phoenix, load_into, windows},
+    pause,
     shared::{DATA_DIR, wide},
 };
 
@@ -42,8 +46,9 @@ const CLASS: &str = "VencordPhoenixBackground";
 const FOLDERS: [&str; 3] = ["Discord", "DiscordPTB", "DiscordCanary"];
 const CLICKED: u32 = WM_APP + 1;
 
-/// Every process with a window, and whether there is nothing left to do for it
-static KNOWN: Mutex<BTreeMap<u32, ()>> = Mutex::new(BTreeMap::new());
+/// Processes that need nothing anymore, and whether a thread watches Vencord in them
+static KNOWN: Mutex<BTreeMap<u32, bool>> = Mutex::new(BTreeMap::new());
+static CAN_NOTIFY: AtomicBool = AtomicBool::new(true);
 /// Windows sends this when the taskbar starts again, which loses all icons
 static TASKBAR_CREATED: LazyLock<u32> =
     LazyLock::new(|| unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
@@ -87,13 +92,28 @@ fn add_icon(window: HWND) {
     }
 }
 
-fn notify(window: HWND, text: &str) {
+fn notify(window: HWND, title: &str, text: &str) {
+    if !CAN_NOTIFY.load(Ordering::Relaxed) {
+        return;
+    }
     let mut data = icon(window);
     data.uFlags = NIF_INFO;
     data.dwInfoFlags = NIIF_WARNING;
-    copy_text(&mut data.szInfoTitle, "Vencord could not load into Discord");
+    copy_text(&mut data.szInfoTitle, title);
     copy_text(&mut data.szInfo, text);
     unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+}
+
+/// Loads Vencord into a Discord, unless it is already there, and waits until that Discord closes.
+fn load_and_watch(own_window: HWND, window: &Window, is_loaded: bool) {
+    if !is_loaded && let Err(error) = load_into(window) {
+        notify(own_window, "Vencord could not load into Discord", &error);
+    }
+    if let Some(problem) = pause::watch(window.process, window.thread) {
+        pause::start(problem);
+        let text = format!("{problem} Discord now starts without it. Click the Vencord icon to load it again.");
+        notify(own_window, "Vencord is paused", &text);
+    }
 }
 
 /// Loads Vencord into every Discord that started since the last time.
@@ -103,17 +123,28 @@ fn check(own_window: HWND) {
     for window in windows() {
         open.entry(window.process).or_insert(window);
     }
-    known.retain(|process, ()| open.contains_key(process));
+    known.retain(|process, is_watched| *is_watched || open.contains_key(process));
+    let is_paused = pause::reason().is_some();
 
     for (process, window) in open {
-        if known.insert(process, ()).is_some() || !is_phoenix(process, &FOLDERS) || has_vencord(process) {
+        if known.contains_key(&process) {
             continue;
         }
-        // Takes a few seconds
+        if !is_phoenix(process, &FOLDERS) {
+            known.insert(process, false);
+            continue;
+        }
+        let is_loaded = has_vencord(process);
+        // Not known yet, so that it loads when the pause ends
+        if is_paused && !is_loaded {
+            continue;
+        }
+        known.insert(process, true);
         let own_window = own_window as usize;
         thread::spawn(move || {
-            if let Err(error) = load_into(&window) {
-                notify(own_window as HWND, &error);
+            load_and_watch(own_window as HWND, &window, is_loaded);
+            if let Ok(mut known) = KNOWN.lock() {
+                known.remove(&process);
             }
         });
     }
@@ -163,7 +194,8 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, wparam: WPARAM,
     0
 }
 
-pub fn run() -> Result<(), String> {
+pub fn run(can_notify: bool) -> Result<(), String> {
+    CAN_NOTIFY.store(can_notify, Ordering::Relaxed);
     if find().is_some() {
         return Ok(());
     }

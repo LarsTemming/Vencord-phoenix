@@ -23,6 +23,8 @@ This makes two programs in `dist/phoenix`:
 
 None of Discord's files are changed.
 
+If Discord crashes, or you close it while it doesn't respond, Vencord pauses: Discord starts without it until you choose **Load Vencord again** in the settings window. This only works while the background program runs. `vencord-problem.log` keeps the log from before the problem.
+
 ## Settings
 
 Plugins and options that are switches are in Discord's own settings, on the page **Plugins** under **Vencord**. The settings window has all options.
@@ -39,6 +41,7 @@ These work, because all they need is the requests Phoenix sends to Discord and t
 | --- | --- |
 | AnonymiseFileNames | Renames every file you send while it is on. No button on single files |
 | ClearURLs | None, this runs the same source file |
+| CustomCommands | You send `!name` as a message instead of picking a slash command, and write the commands in the settings window, one `name => message` per line. Text after the name fills in the arguments |
 | DisableCallIdle | None. After turning it off, it can still apply to the call you are in |
 | MessageLogger | Shows deleted messages and old versions of edited ones as small text in the message itself. See below |
 | NoReplyMention | Also disables pings that you turned on for a reply. The lists only work for replies to messages that arrived while Vencord was running, and holding shift does nothing |
@@ -70,7 +73,7 @@ MessageLogger works by turning deletes into edits before Phoenix sees them, so i
 
 These are ported, but stay off until the loader can reach more of Phoenix:
 
-- Slash commands: CustomCommands, FriendInvites
+- Slash commands: FriendInvites
 - Its interface: NoPendingCount, PlainFolderIcon, UnsuppressEmbeds
 
 ## How the loader works

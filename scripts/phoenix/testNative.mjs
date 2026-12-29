@@ -8,7 +8,7 @@
 
 import { deepEqual } from "assert/strict";
 import { execFile, spawn } from "child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
@@ -82,7 +82,7 @@ async function testBackground() {
         copyFileSync(standInFile, file);
     }
 
-    const background = spawn(join(root, "dist/phoenix/vencord-phoenix-settings.exe"), ["--background"], { env });
+    const background = spawn(join(root, "dist/phoenix/vencord-phoenix-settings.exe"), ["--background", "--quiet"], { env });
     const programs = [];
     try {
         for (const [file, expected] of [[discord, "blocked"], [discord, "blocked"], [olderApp, received(...Typing)]]) {
@@ -105,8 +105,53 @@ async function testBackground() {
         const log = readFileSync(join(env.VENCORD_USER_DATA_DIR, "vencord.log"), "utf-8");
         check(log.match(/Ready/g)?.length, 1);
 
+        // After a freeze or crash, Discord starts without Vencord until the pause ends
+        for (const program of programs) program.kill();
+        const pause = join(env.VENCORD_USER_DATA_DIR, "paused.txt");
+        const waitFor = async (condition, seconds) => {
+            for (let i = 0; i < seconds * 5 && !condition(); i++) await sleep(200);
+            return condition();
+        };
+        const start = async () => {
+            const program = spawn(discord, { env });
+            programs.push(program);
+            const lines = createInterface(program.stdout)[Symbol.asyncIterator]();
+            const type = async () => {
+                program.stdin.write(`${Typing.join(" ")}\n`);
+                return (await lines.next()).value;
+            };
+            const isLoaded = async seconds => {
+                for (let i = 0; i < seconds * 2; i++) {
+                    if (await type() === "blocked") return true;
+                    await sleep(500);
+                }
+                return false;
+            };
+            return { program, isLoaded };
+        };
+        await sleep(2500);
+        check(existsSync(pause), false);
+
+        const frozen = await start();
+        check(await frozen.isLoaded(10), true);
+        frozen.program.stdin.write("FREEZE\n");
+        await sleep(8000);
+        check(existsSync(pause), false);
+        frozen.program.kill();
+        check(await waitFor(() => existsSync(pause), 5), true);
+        check(readFileSync(pause, "utf-8"), "Discord stopped responding while Vencord was loaded.");
+        check(readFileSync(join(env.VENCORD_USER_DATA_DIR, "vencord-problem.log"), "utf-8").includes("Ready"), true);
+
+        const later = await start();
+        check(await later.isLoaded(4), false);
+        rmSync(pause);
+        check(await later.isLoaded(10), true);
+        later.program.stdin.write("CRASH\n");
+        check(await waitFor(() => existsSync(pause), 5), true);
+        check(readFileSync(pause, "utf-8"), "Discord crashed while Vencord was loaded.");
+
         // A second one leaves the work to the first
-        const second = spawn(join(root, "dist/phoenix/vencord-phoenix-settings.exe"), ["--background"], { env });
+        const second = spawn(join(root, "dist/phoenix/vencord-phoenix-settings.exe"), ["--background", "--quiet"], { env });
         check(await new Promise(done => second.on("exit", done)), 0);
         check(background.exitCode, null);
     } finally {

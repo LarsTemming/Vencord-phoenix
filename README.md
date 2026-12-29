@@ -60,6 +60,7 @@ To remove it, turn off **Load Vencord when Discord starts**, close Discord, and 
 
 - **Your antivirus blocks it:** it can flag the loader, because it loads code into another program.
 - **It stopped working after a Discord update:** the loader may need changes for the new version. `%LOCALAPPDATA%\VencordPhoenix\vencord.log` says what went wrong.
+- **Discord freezes or crashes:** end Discord in Task Manager if you have to, and open it again. It then starts without Vencord. Click the Vencord icon next to the clock, turn off the plugin you suspect, and choose **Load Vencord again**.
 - **You use the older Discord app:** this loader is only for Phoenix. Use the [original Vencord](https://vencord.dev/download) instead.
 
 Client mods are against Discord's Terms of Service, and Discord can detect this one. More details are in [src/phoenix](src/phoenix/README.md).

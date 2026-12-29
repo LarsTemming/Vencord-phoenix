@@ -13,6 +13,7 @@ mod background;
 #[allow(dead_code)]
 #[path = "../../discord.rs"]
 mod discord;
+mod pause;
 #[path = "../../settings.rs"]
 mod settings;
 #[allow(dead_code)]
@@ -29,10 +30,11 @@ fn main() -> ExitCode {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match arguments[..] {
         [] => window::show(),
-        ["--background"] => background::run(),
+        ["--background"] => background::run(true),
+        ["--background", "--quiet"] => background::run(false),
         ["--autostart", "on"] => autostart::set(true),
         ["--autostart", "off"] => autostart::set(false),
-        _ => Err("Usage: vencord-phoenix-settings [--background] [--autostart on|off]".into()),
+        _ => Err("Usage: vencord-phoenix-settings [--background [--quiet]] [--autostart on|off]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

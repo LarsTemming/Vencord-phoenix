@@ -8,7 +8,7 @@
 //! Phoenix to a local server. It never contacts Discord.
 //!
 //! Every line on stdin is a request, `METHOD path body`. The answer is what the server received, or `blocked`.
-//! `EVENT hex` unpacks an event instead, and answers with what is left of it.
+//! `EVENT hex` unpacks an event instead, and answers with what is left of it. `FREEZE` and `CRASH` do what they say.
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -21,8 +21,12 @@ mod compression;
 
 use compression::Inflater;
 use reqwest::{Body, Client};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DispatchMessageW, GetMessageW, WS_POPUP, WS_VISIBLE,
+use windows_sys::Win32::{
+    Foundation::STATUS_HEAP_CORRUPTION,
+    System::Threading::GetCurrentThreadId,
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DispatchMessageW, GetMessageW, PostThreadMessageW, WM_APP, WS_POPUP, WS_VISIBLE,
+    },
 };
 
 /// Answers with the request's method, path and body.
@@ -52,7 +56,7 @@ fn serve(listener: TcpListener) {
     }
 }
 
-fn send_requests() {
+fn send_requests(main_thread: u32) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address: SocketAddr = listener.local_addr().unwrap();
     thread::spawn(move || serve(listener));
@@ -70,6 +74,14 @@ fn send_requests() {
             let event = std::hint::black_box(&mut inflater).inflate(&bytes).unwrap();
             println!("{}", event.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
             continue;
+        }
+        match line.as_str() {
+            "FREEZE" => {
+                unsafe { PostThreadMessageW(main_thread, WM_APP, 0, 0) };
+                continue;
+            }
+            "CRASH" => std::process::exit(STATUS_HEAP_CORRUPTION),
+            _ => {}
         }
         let mut parts = line.splitn(3, ' ');
         let (method, path, body) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap_or_default());
@@ -102,7 +114,8 @@ fn send_requests() {
 }
 
 fn main() {
-    thread::spawn(send_requests);
+    let main_thread = unsafe { GetCurrentThreadId() };
+    thread::spawn(move || send_requests(main_thread));
 
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
     let none = std::ptr::null_mut();
@@ -110,6 +123,11 @@ fn main() {
         CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_POPUP | WS_VISIBLE, 0, 0, 1, 1, none, none, none, none);
         let mut message = std::mem::zeroed();
         while GetMessageW(&mut message, none, 0, 0) > 0 {
+            if message.message == WM_APP {
+                loop {
+                    thread::park();
+                }
+            }
             DispatchMessageW(&message);
         }
     }

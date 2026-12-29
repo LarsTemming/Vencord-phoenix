@@ -21,6 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SW_RESTORE, SetFo
 use crate::{
     ICON, autostart,
     discord::{has_vencord, is_phoenix, windows},
+    pause,
     settings::{Kind, Plugin, Setting, Values, read_plugins},
     shared::wide,
 };
@@ -66,6 +67,8 @@ struct App {
     search: String,
     is_autostart_on: bool,
     status: Status,
+    /// Why Vencord doesn't load, if it is paused
+    paused: Option<String>,
     checked_at: Instant,
     error: Option<String>,
 }
@@ -218,6 +221,21 @@ impl App {
             ui.add_space(8.0);
         }
 
+        if let Some(reason) = &self.paused {
+            let mut is_ended = false;
+            card(ui, |ui| {
+                ui.label(RichText::new("Vencord is paused").size(16.0).strong().color(YELLOW));
+                let text = "Discord now starts without it. If this happens again, try turning off some plugins first.";
+                ui.label(RichText::new(format!("{reason} {text}")).color(WEAK));
+                ui.add_space(4.0);
+                is_ended = ui.button("Load Vencord again").clicked();
+            });
+            if is_ended {
+                self.error = pause::end().err().map(|error| format!("Could not end the pause: {error}"));
+                self.paused = pause::reason();
+            }
+        }
+
         card(ui, |ui| {
             let mut is_on = self.is_autostart_on;
             switch_row(
@@ -248,6 +266,7 @@ impl eframe::App for App {
         if self.checked_at.elapsed() >= STATUS_INTERVAL {
             self.checked_at = Instant::now();
             self.status = Status::find();
+            self.paused = pause::reason();
             self.is_autostart_on = autostart::is_on();
             self.values.reload();
         }
@@ -351,6 +370,7 @@ pub fn show() -> Result<(), String> {
             search: String::new(),
             is_autostart_on: autostart::is_on(),
             status: Status::find(),
+            paused: pause::reason(),
             checked_at: Instant::now(),
             error,
         };
