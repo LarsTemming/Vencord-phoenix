@@ -121,9 +121,12 @@ fn search_counts(image: &Image) -> Option<Counts> {
                 && memmem::find(code, &STORE_COUNT).is_some()
         })
     };
+    // Other functions can have the same text
     let find_button = |text: &str| {
-        let calls = calls(image, only(image.functions_using(text)?)?)?;
-        Some((only(calls.iter().copied().filter(is_make_button))?, calls))
+        only(image.functions_using(text)?.into_iter().filter_map(|start| {
+            let calls = calls(image, start)?;
+            Some((only(calls.iter().copied().filter(is_make_button))?, calls))
+        }))
     };
     let (friends_button, _) = find_button("dm-friends-row")?;
     let (messages_button, messages_calls) = find_button("dm-message-requests-link")?;
@@ -147,10 +150,13 @@ fn search_counts(image: &Image) -> Option<Counts> {
 }
 
 fn search_folders(image: &Image) -> Option<usize> {
-    let open_icon = only(image.functions_using("open-folder-icon")?)?;
-    let mut servers = image.functions_using("guild-folder-media-badge")?;
-    servers.retain(|&start| calls(image, start).is_some_and(|calls| calls.contains(&open_icon)));
-    let code = function(image, only(servers)?)?;
+    let open_icons = image.functions_using("open-folder-icon")?;
+    let folders = image.functions_using("guild-folder-media-badge")?.into_iter().flat_map(|start| {
+        let calls = calls(image, start).unwrap_or_default();
+        open_icons.iter().filter(move |icon| calls.contains(icon)).map(move |&icon| (start, icon))
+    });
+    let (folder, open_icon) = only(folders)?;
+    let code = function(image, folder)?;
 
     // The opening animation goes from 0 to 1, and only an open folder has nothing but the open icon
     let jumps = code.windows(2).filter_map(|pair| {

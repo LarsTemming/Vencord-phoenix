@@ -407,14 +407,17 @@ fn search(image: &Image) -> Option<Translator> {
     };
     let is_compared = |code: &[u8]| code.windows(7).any(|code| code[..2] == [0x83, 0xbd] && code[6] == PENDING as u8);
 
-    let run_task = only(image.functions_using("the message has no text to translate")?)?;
     let check_staff = only(image.functions_using("AI features are staff only")?)?;
-    let steps: BTreeSet<usize> = calls(image, run_task)?.into_iter().collect();
-    let is_known = steps.contains(&check_staff)
-        && has(check_staff, &[&SET_OK])
-        && has(run_task, &[&LOAD_POLL, &COPY_OUTPUT])
-        && is_compared(image.function(run_task)?);
-    is_known.then_some(())?;
+    has(check_staff, &[&SET_OK]).then_some(())?;
+    // Other functions can have the same text
+    let tasks = image.functions_using("the message has no text to translate")?.into_iter().filter_map(|start| {
+        let steps: BTreeSet<usize> = calls(image, start)?.into_iter().collect();
+        let is_known = steps.contains(&check_staff)
+            && has(start, &[&LOAD_POLL, &COPY_OUTPUT])
+            && is_compared(image.function(start)?);
+        is_known.then_some((start, steps))
+    });
+    let (run_task, steps) = only(tasks)?;
     // "/ai/translate" is written in two parts that overlap
     let request = only(steps.into_iter().filter(|&start| has(start, &[b"/ai/tran", b"ranslate"])))?;
 
